@@ -69,6 +69,12 @@ class TestWhisperCaricato(unittest.TestCase):
         self.caricato.processo, self.caricato.porta, self.caricato.pronto = \
             ProcessoVivo(), self.http.server_address[1], True
         self.caricato.riavvia_dopo = lambda: self.riavvii.append(1)
+        # a fake fast model on disk, so short audio goes to it even without the real models (#81)
+        rapido = Path(tempfile.mkdtemp()) / "ggml-base-q5_1.bin"
+        rapido.write_bytes(b"finto")
+        patch_rapido = mock.patch.object(server, "modello_rapido", return_value=rapido)
+        patch_rapido.start()
+        self.addCleanup(patch_rapido.stop)
         # the server module: this model is the loaded one, VAD available
         self.addCleanup(server._whisper_caricati.clear)
         server._whisper_caricati[str(server.modello_rapido())] = self.caricato

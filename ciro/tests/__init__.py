@@ -17,8 +17,11 @@ _REALE = Path.home()
 _FINTA = Path(tempfile.mkdtemp(prefix="ciro-test-home-"))
 atexit.register(shutil.rmtree, _FINTA, True)
 
-# models and tools only read by the code: linked, never copied or written
-for relativo in (".local/share/kokoro", ".local/share/whisper-cpp", ".local/bin/hex"):
+# models and tools only read by the code: linked, never copied or written.
+# CIRO_TEST_SENZA_WHISPER=1 leaves whisper out: the suite as on a machine without it (#81)
+_MODELLI = (".local/share/kokoro", ".local/bin/hex") if os.environ.get("CIRO_TEST_SENZA_WHISPER") == "1" \
+    else (".local/share/kokoro", ".local/share/whisper-cpp", ".local/bin/hex")
+for relativo in _MODELLI:
     sorgente = _REALE / relativo
     if sorgente.exists():
         destinazione = _FINTA / relativo
