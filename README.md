@@ -153,6 +153,13 @@ The repository has three parts:
 brew install whisper-cpp ffmpeg python@3.12
 ```
 
+Or, after step 2, let the script check and install them (safe to run again; `--check` only
+checks and installs nothing):
+
+```bash
+ciro/strumenti/installa_dipendenze.sh
+```
+
 Homebrew belongs to the user who installed it: on a standard (non-admin) account, ask an
 administrator to run the `brew` commands. Everything else installs in your own home folder.
 
