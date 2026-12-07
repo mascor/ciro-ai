@@ -172,6 +172,15 @@ cd ciro-ai
 
 ### 3. Voice (Kokoro)
 
+The models of steps 3 and 4 can also be downloaded and checked (SHA-256) by one script, safe
+to run again (`--check` only checks; `--with-small` adds the "small" whisper model):
+
+```bash
+python3 ciro/strumenti/scarica_modelli.py
+```
+
+The Kokoro virtual environment below is still needed.
+
 ```bash
 mkdir -p ~/.local/share/kokoro && cd ~/.local/share/kokoro
 python3.12 -m venv venv
