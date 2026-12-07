@@ -378,8 +378,8 @@ Summaries (every 30 minutes, only when something happened):
 - If the user does not want them any more, add at the end: IMPOSTA: riepilogo | 0"""
 
 PROMPT_PER_VOCE_EN = """Turn this request from a session into one sentence to say aloud to the user, in English.
-Format: the question in one short sentence, then the options as "one, ...; two, ...; three, ..." with at most eight words each.
-No context, no file names, paths, IDs or links. 60 words at most. Write only the sentence.
+Format: the question in one sentence of at most 15 words, then the options as "one, ...; two, ...; three, ..." with at most five words each.
+No context, no file names, paths, IDs or links. 40 words at most. Write only the sentence.
 
 Request:
 """
@@ -584,8 +584,8 @@ def stato_voce():
 
 
 PROMPT_PER_VOCE = """Trasforma questa richiesta di una sessione in una frase da dire a voce all'utente.
-Formato: la domanda in una frase breve, poi le opzioni come "uno, ...; due, ...; tre, ..." con al massimo otto parole ciascuna.
-Niente contesto, niente nomi di file, percorsi, ID o link. Massimo 60 parole. Scrivi solo la frase.
+Formato: la domanda in una frase di massimo 15 parole, poi le opzioni come "uno, ...; due, ...; tre, ..." con al massimo cinque parole ciascuna.
+Niente contesto, niente nomi di file, percorsi, ID o link. Massimo 40 parole. Scrivi solo la frase.
 
 Richiesta:
 """
