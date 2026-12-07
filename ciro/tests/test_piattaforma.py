@@ -2,6 +2,7 @@
 Run from ciro/: python3 -m unittest tests.test_piattaforma"""
 
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -66,3 +67,50 @@ class TestHex(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestSegreti(unittest.TestCase):
+    """#87: the Keychain through one module; the secret never goes in the command arguments."""
+
+    def setUp(self):
+        self.chiamate = []
+        self.risposta = subprocess.CompletedProcess([], 0, "segreto\n", "")
+
+        def finto_run(comando, *argomenti, **opzioni):
+            self.chiamate.append((list(comando), opzioni.get("input")))
+            if isinstance(self.risposta, Exception):
+                raise self.risposta
+            return self.risposta
+        patch = mock.patch.object(piattaforma.subprocess, "run", finto_run)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_leggi(self):
+        self.assertEqual(piattaforma.leggi_segreto("ciro-deepseek"), "segreto")
+        self.assertEqual(self.chiamate[0][0], ["security", "find-generic-password", "-s", "ciro-deepseek", "-w"])
+
+    def test_leggi_mancante(self):
+        self.risposta = subprocess.CompletedProcess([], 44, "", "not found")
+        self.assertIsNone(piattaforma.leggi_segreto("ciro-deepseek"))
+        self.risposta = subprocess.CompletedProcess([], 0, "  \n", "")
+        self.assertIsNone(piattaforma.leggi_segreto("ciro-deepseek"))
+
+    def test_leggi_senza_portachiavi(self):
+        self.risposta = FileNotFoundError("security")
+        self.assertIsNone(piattaforma.leggi_segreto("ciro-deepseek"))
+        self.risposta = subprocess.TimeoutExpired("security", 5)
+        self.assertIsNone(piattaforma.leggi_segreto("ciro-deepseek"))
+
+    def test_salva_da_stdin(self):
+        self.risposta = subprocess.CompletedProcess([], 0, "", "")
+        piattaforma.salva_segreto("ciro-calendario-lavoro", "lavoro", 'tok"en\\x')
+        comando, ingresso = self.chiamate[0]
+        self.assertEqual(comando, ["security", "-i"])
+        self.assertFalse(any("tok" in parte for parte in comando))
+        self.assertEqual(ingresso, 'add-generic-password -U -s "ciro-calendario-lavoro" -a "lavoro" '
+                                   '-w "tok\\"en\\\\x"\n')
+
+    def test_salva_rifiutato(self):
+        self.risposta = subprocess.CompletedProcess([], 0, "security: error: refused", "")
+        with self.assertRaises(RuntimeError):
+            piattaforma.salva_segreto("s", "a", "v")

@@ -18,6 +18,7 @@ import time
 from pathlib import Path
 
 import numeri as modulo_numeri
+import piattaforma
 from testi import lingua, per_lingua, t  # noqa: E402
 
 # root of the repository (ciro/, posta/, stato/); the scripts can be moved with env variables
@@ -79,14 +80,7 @@ def _chiave_deepseek():
         return os.environ["DEEPSEEK_API_KEY"].strip()
     if time.time() - _chiave_cache["letta"] < 300:
         return _chiave_cache["valore"]
-    valore = None
-    try:
-        esito = subprocess.run(["security", "find-generic-password", "-s", "ciro-deepseek", "-w"],
-                               capture_output=True, text=True, timeout=5)
-        if esito.returncode == 0:
-            valore = esito.stdout.strip() or None
-    except (OSError, subprocess.TimeoutExpired):
-        valore = None
+    valore = piattaforma.leggi_segreto("ciro-deepseek")
     _chiave_cache.update({"valore": valore, "letta": time.time()})
     return valore
 

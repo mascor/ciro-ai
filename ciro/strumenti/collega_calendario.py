@@ -14,7 +14,6 @@ import hashlib
 import http.server
 import json
 import secrets
-import subprocess
 import sys
 import time
 import urllib.parse
@@ -24,6 +23,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import calendario  # noqa: E402
+import piattaforma  # noqa: E402
 
 AMBITO = "https://www.googleapis.com/auth/calendar.readonly"
 NOME_RE = "abcdefghijklmnopqrstuvwxyz0123456789-"
@@ -58,17 +58,11 @@ def aggiungi_account(nome, percorso=None):
     return dati
 
 
-def _tra_virgolette(testo):
-    return '"' + str(testo).replace("\\", "\\\\").replace('"', '\\"') + '"'
-
-
 def salva_nel_portachiavi(nome, token):
     """Through `security -i` (stdin): the token never appears in the process list."""
-    comando = "add-generic-password -U -s %s -a %s -w %s\n" % (
-        _tra_virgolette("ciro-calendario-" + nome), _tra_virgolette(nome), _tra_virgolette(token))
-    esito = subprocess.run(["security", "-i"], input=comando, capture_output=True, text=True, timeout=20)
-    del comando
-    if esito.returncode != 0 or "error" in ((esito.stdout or "") + (esito.stderr or "")).lower():
+    try:
+        piattaforma.salva_segreto("ciro-calendario-" + nome, nome, token)
+    except RuntimeError:
         raise RuntimeError("il Portachiavi non ha accettato il token")
 
 

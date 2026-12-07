@@ -13,12 +13,13 @@ the OAuth client in ~/.config/ciro/calendario-client.json: never in the reposito
 import json
 import re
 import os
-import subprocess
 import time
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
+
+import piattaforma
 
 ROSSO = "11"                 # Tomato: the full red; Flamingo ("4") and calendar colours do not count
 ANTICIPO = 35 * 60           # read window: alerts start at T-30, 5 minutes of margin
@@ -114,11 +115,10 @@ class Lettore:
 # --- Google (real network; not used by the tests) -----------------------------------------
 
 def _token_portachiavi(account):
-    esito = subprocess.run(["/usr/bin/security", "find-generic-password", "-s",
-                            "ciro-calendario-" + account, "-w"], capture_output=True, text=True, timeout=10)
-    if esito.returncode != 0 or not esito.stdout.strip():
+    token = piattaforma.leggi_segreto("ciro-calendario-" + account, timeout=10)
+    if not token:
         raise RuntimeError("calendario non collegato: " + account)
-    return esito.stdout.strip()
+    return token
 
 
 def _accesso(account, _cache={}):
