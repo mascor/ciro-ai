@@ -213,12 +213,12 @@ def _blocca_file(fd, senza_attesa=False):
     if senza_attesa:
         msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
         return
-    while True:   # LK_LOCK rinuncia dopo 10 s: si continua ad aspettare, come flock
+    while True:   # LK_LOCK riprova solo una volta al secondo: tentativi rapidi, e si aspetta come flock
         try:
-            msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
             return
         except OSError:
-            time.sleep(0.05)
+            time.sleep(0.02)
 
 
 def _sblocca_file(fd):

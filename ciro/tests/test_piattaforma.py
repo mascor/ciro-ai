@@ -34,7 +34,7 @@ class TestProgramma(unittest.TestCase):
 
     def test_poi_il_path(self):
         atteso = eseguibile(self.altrove, "ffmpeg.exe" if os.name == "nt" else "ffmpeg")
-        self.assertEqual(piattaforma.programma("ffmpeg"), atteso)
+        self.assertEqual(os.path.normcase(piattaforma.programma("ffmpeg")), os.path.normcase(atteso))
 
     def test_variabile_vince(self):
         eseguibile(self.homebrew, "whisper-server")
