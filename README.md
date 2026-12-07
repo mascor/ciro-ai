@@ -272,6 +272,25 @@ The first answer takes a few seconds while the voice and speech models load; aft
 
 ---
 
+## Installation (Linux, early)
+
+Linux support is new (#90): tested in CI on Ubuntu, not yet on a real desktop. Reports welcome.
+
+```bash
+git clone https://github.com/mascor/ciro-ai.git && cd ciro-ai
+ciro/linux/installa.sh            # apt or dnf: ffmpeg, secret-tool, notify-send, paplay... (--check only checks)
+python3 ciro/strumenti/scarica_modelli.py
+ciro/linux/avvia.sh               # server + browser
+ciro/linux/installa.sh --service  # optional: start Ciro at login (systemd user service)
+```
+
+whisper.cpp has no distribution package: build it from github.com/ggml-org/whisper.cpp and put
+`whisper-cli` and `whisper-server` in the `PATH`. The Kokoro virtual environment is the same as
+on macOS (step 3). Secrets go to the Secret Service (`secret-tool`) under the same names as in
+the macOS Keychain, e.g. `secret-tool store --label=ciro-deepseek service ciro-deepseek account ciro`.
+
+---
+
 ## Using it
 
 | You say | Ciro does |

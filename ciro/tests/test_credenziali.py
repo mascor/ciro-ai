@@ -7,6 +7,7 @@ import subprocess
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tests.test_coordinamento_ciro import BaseCiro, domande, posta, server
 
@@ -16,6 +17,10 @@ SEGRETO = 'sk-Prova"123\\abc' + "x" * 200
 class TestCredenziali(BaseCiro):
     def setUp(self):
         super().setUp()
+        # the macOS Keychain path, on any system (Linux: tests/test_linux.py)
+        patch_sistema = mock.patch.object(server.piattaforma.sys, "platform", "darwin")
+        patch_sistema.start()
+        self.addCleanup(patch_sistema.stop)
         self.chiamate = []
         self.run_prima = server.subprocess.run
 

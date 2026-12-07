@@ -59,6 +59,7 @@ SOGLIA_FERMI_PREDEFINITA = 300.0
 STATO_AVVISATI = ".avvisati.json"
 VOCI_STATO_MAX = 2000
 SUONO_PREDEFINITO = "/System/Library/Sounds/Sosumi.aiff"
+SUONO_PREDEFINITO_LINUX = "/usr/share/sounds/freedesktop/stereo/message.oga"
 VOCE_PREDEFINITA = "Alice"
 
 # Lock che mette le voci in fila: un solo processo suona e parla per volta.
@@ -488,11 +489,16 @@ def frase_avviso(progetto, azione):
     return FRASI[azione].format(p=_nome_pronunciato(progetto))
 
 
-# ------------------------------------------------- piattaforma (macOS, #88)
-# Tutto cio' che dipende dal sistema sta qui: notifica (osascript), suono (afplay),
-# voce (say), riga di comando di un processo (ps). Linux e Windows cambieranno solo
-# questo blocco (docs/portability.md); lo script resta senza import nuovi, perche'
-# le copie installate in ~/.posta-agenti/bin devono continuare a funzionare.
+# ------------------------------------------------- piattaforma (macOS e Linux, #88 #90)
+# Tutto cio' che dipende dal sistema sta qui: notifica (osascript / notify-send), suono
+# (afplay / paplay), voce (say / spd-say), riga di comando di un processo (ps). Windows
+# cambiera' solo questo blocco (docs/portability.md); lo script resta senza import nuovi,
+# perche' le copie installate in ~/.posta-agenti/bin devono continuare a funzionare.
+
+
+def _su_linux():
+    """Linux, salvo quando gli eseguibili macOS sono scelti a mano (POSTA_OSASCRIPT: i test)."""
+    return sys.platform.startswith("linux") and not os.environ.get("POSTA_OSASCRIPT")
 
 
 def _escape_osascript(testo):
@@ -506,15 +512,15 @@ def _eseguibile_osascript():
 
 
 def _eseguibile_afplay():
-    return os.environ.get("POSTA_AFPLAY") or "/usr/bin/afplay"
+    return os.environ.get("POSTA_AFPLAY") or ("paplay" if _su_linux() else "/usr/bin/afplay")
 
 
 def _eseguibile_say():
-    return os.environ.get("POSTA_SAY") or "/usr/bin/say"
+    return os.environ.get("POSTA_SAY") or ("spd-say" if _su_linux() else "/usr/bin/say")
 
 
 def _file_suono():
-    return os.environ.get("POSTA_SUONO") or SUONO_PREDEFINITO
+    return os.environ.get("POSTA_SUONO") or (SUONO_PREDEFINITO_LINUX if _su_linux() else SUONO_PREDEFINITO)
 
 
 def _nome_voce():
@@ -522,22 +528,31 @@ def _nome_voce():
 
 
 def _notifica(titolo, testo):
-    """Notifica macOS senza suono proprio: il suono lo fa afplay."""
-    script = 'display notification "%s" with title "%s"' % (
-        _escape_osascript(testo), _escape_osascript(titolo),
-    )
-    subprocess.run(
-        [_eseguibile_osascript(), "-e", script],
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        check=False,
-        timeout=30,
-    )
+    """Notifica senza suono proprio: il suono lo fa afplay (paplay su Linux)."""
+    if _su_linux():
+        comando = [os.environ.get("POSTA_NOTIFY_SEND") or "notify-send", _una_riga(titolo), _una_riga(testo)]
+    else:
+        comando = [_eseguibile_osascript(), "-e", 'display notification "%s" with title "%s"' % (
+            _escape_osascript(testo), _escape_osascript(titolo))]
+    try:
+        subprocess.run(
+            comando,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+            timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError):
+        if not _su_linux():
+            raise   # macOS: come prima
+        # Linux senza notify-send (libnotify-bin): l'avviso resta suono e voce
 
 
 def _voce_esiste(voce):
-    """True se 'say' conosce la voce (elenco di 'say -v ?')."""
+    """True se 'say' conosce la voce (elenco di 'say -v ?'); su Linux spd-say usa la sua."""
+    if _su_linux() and not os.environ.get("POSTA_SAY"):
+        return False
     try:
         risultato = subprocess.run(
             [_eseguibile_say(), "-v", "?"],

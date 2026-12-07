@@ -1,0 +1,13 @@
+# Ciro at login on Linux (#90). Installed by: ciro/linux/installa.sh --service
+# (@AVVIA@ is replaced with the path of avvia.sh in your copy of the repository)
+[Unit]
+Description=Ciro voice coordinator (local server on 127.0.0.1:8765)
+After=default.target
+
+[Service]
+ExecStart=@AVVIA@ --server
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
