@@ -1,0 +1,48 @@
+# Test suites on macOS, Ubuntu and Windows (#89, docs/portability.md step 4).
+# No models are downloaded: whisper is left out (CIRO_TEST_SENZA_WHISPER=1, #81).
+# Ubuntu and Windows are expected to fail until the Linux and Windows issues of M10
+# are done: they do not block a PR (continue-on-error), macOS does.
+name: tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.os != 'macos-latest' }}
+    env:
+      CIRO_TEST_SENZA_WHISPER: "1"
+      PYTHONIOENCODING: utf-8
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: ffmpeg (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ffmpeg
+      - name: mailbox
+        if: always()
+        working-directory: posta/scripts
+        run: python -m unittest test_posta test_domande test_coordinatore
+      - name: session status
+        if: always()
+        working-directory: stato/scripts
+        run: python -m unittest test_claude_stato
+      - name: ciro
+        if: always()
+        working-directory: ciro
+        run: python -m unittest discover -s tests -t .
