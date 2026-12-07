@@ -8,7 +8,6 @@ whisper-cli as before, and the server is started again in the background.
 """
 
 import json
-import os
 import socket
 import subprocess
 import threading
@@ -18,7 +17,9 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-PROGRAMMA = os.environ.get("CIRO_WHISPER_SERVER", "/opt/homebrew/bin/whisper-server")
+import piattaforma
+
+PROGRAMMA = piattaforma.programma("whisper-server", "CIRO_WHISPER_SERVER")
 SEGNO = "/ciro-inference"            # inference path: marks the servers started by Ciro
 ATTESA_AVVIO = 60                    # seconds to load a model
 ATTESA_RISPOSTA = {"rapido": 5, "preciso": 20}

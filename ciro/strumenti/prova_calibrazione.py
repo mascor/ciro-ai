@@ -26,9 +26,10 @@ from pathlib import Path
 QUI = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(QUI))
 import collaudo as modulo_collaudo  # noqa: E402
+import piattaforma  # noqa: E402
 from testi import lingua  # noqa: E402
 
-FFMPEG = shutil.which("ffmpeg") or "/opt/homebrew/bin/ffmpeg"
+FFMPEG = piattaforma.programma("ffmpeg")
 IMPOSTAZIONI = Path(os.environ.get("FACCIA_IMPOSTAZIONI") or Path.home() / ".config/faccia/impostazioni.json")
 MAX_PASSI = 30
 
