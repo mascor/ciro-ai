@@ -169,7 +169,7 @@ def per_voce(testo):
 
 def parla_wav(testo, velocita=None):
     """Restituisce i byte del WAV con la voce che legge il testo."""
-    testo = " ".join(testo.split())[:4000]
+    testo = " ".join(senza_link(testo).split())[:4000]   # #79: nessun link arriva alla voce
     if not testo:
         raise ValueError("testo vuoto")
     velocita = float(velocita or VELOCITA)
@@ -861,7 +861,7 @@ def frase_calendario(voce):
     minuti = voce.get("minuti") or 0
     quando = t("tra un minuto") if minuti <= 1 else t("tra %d minuti") % minuti
     frase = t("Alle %s hai %s, %s. Dimmi «lo gestisco».") % (
-        voce.get("ora") or "?", _testo_parlabile(voce.get("testo"))[:200], quando)
+        voce.get("ora") or "?", breve(_testo_parlabile(voce.get("testo"))), quando)
     return con_numero(frase, voce.get("numero"), "Appuntamento %s, ")
 
 
@@ -1109,10 +1109,76 @@ def _chiave(voce):
     return "%s|%s|%s" % (voce.get("progetto"), voce.get("tipo"), voce.get("testo"))
 
 
+# #79: Ciro non legge mai link, percorsi, e-mail, ID o hash; il testo completo resta nel pannello.
+_TLD = r"(?:com|net|org|it|ai|io|dev|app|co|eu|info|me|so|sh|ly|gg|tv|xyz|cloud|tech|site)"
+_LINK_MD = re.compile(r"\[([^\]]*)\]\(\s*(?:https?://|www\.)[^)\s]*\s*\)", re.I)
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+_CODA_LINK = r"[^\s<>()\[\]\"']*[^\s<>()\[\]\"'.,;:!?]"   # la punteggiatura dopo il link resta alla frase
+_LINK = re.compile(r"(?:https?://|www\.)%s|(?<![\w@.-])(?:[a-z0-9-]+\.)+%s(?::\d+)?(?:/(?:%s)?)?(?![\w-])"
+                   % (_CODA_LINK, _TLD, _CODA_LINK), re.I)
+_PERCORSO = re.compile(r"~/\S*|(?<![\w.~/])/[\w.@-]+(?:/[\w.@-]+)+/?")   # «/connect» resta: un comando
+_ID = re.compile(r"\b(?=[0-9a-f-]*\d)(?=[0-9a-f-]*[a-f])[0-9a-f]{7,}(?:-[0-9a-f]{4,})*\b", re.I)
+
+
+def senza_link(testo):
+    """Toglie link, percorsi, e-mail, ID e hash. Al posto del primo link dice una volta
+    «link nel pannello»; i link Markdown lasciano il loro testo."""
+    segno = "\0"
+    testo = (testo or "").replace(segno, " ")
+    testo = _LINK_MD.sub(lambda m: (m.group(1) + " " + segno) if m.group(1).strip() else segno, testo)
+    testo = _EMAIL.sub(" ", testo)
+    testo = _LINK.sub(segno, testo)
+    testo = _PERCORSO.sub(" ", testo)
+    testo = _ID.sub(" ", testo)
+    testo = re.sub(r"[(<\[]\s*(\0?)\s*[)>\]]", lambda m: m.group(1) or " ", testo)   # parentesi rimaste vuote
+    testo = re.sub(r"\b(?:link|url|indirizzo)\s*:?\s*(?=\0)", "", testo, flags=re.I)
+    testo = testo.replace(segno, " %s " % t("link nel pannello"), 1).replace(segno, " ")
+    testo = re.sub(r"\s+", " ", testo)
+    testo = re.sub(r"\s+([,.;:!?])", r"\1", testo)
+    return re.sub(r"([,;:])(?:\s*[,;:.])+", r"\1", testo).strip()
+
+
+PAROLE_RIASSUNTO = 40   # domanda lunga riassunta dal modello: la domanda (15) e le opzioni (5 parole l'una)
+PAROLE_AVVISO = 20   # oltre, il dettaglio di un avviso lo riassume il modello
+PAROLE_FRASE = 25    # un avviso detto a voce, cornice compresa («Da <progetto>: … Come rispondo?»)
+
+
+def breve(testo, parole=PAROLE_AVVISO):
+    """Al massimo `parole` parole. Taglia alla fine di una frase (tiene l'ultima domanda,
+    se c'e', con le frasi prima che ci stanno); se no tra due parole, mai a meta' parola."""
+    testo = " ".join((testo or "").split())
+    if len(testo.split()) <= parole:
+        return testo
+    frasi = re.split(r"(?<=[.!?])\s+", testo)
+    domande = [i for i, frase in enumerate(frasi) if frase.endswith("?")]
+    fine = domande[-1] if domande else None
+    if fine is not None and len(frasi[fine].split()) <= parole:
+        tenute = [frasi[fine]]
+        for frase in reversed(frasi[:fine]):
+            if len(" ".join([frase] + tenute).split()) > parole:
+                break
+            tenute.insert(0, frase)
+        return " ".join(tenute)
+    tenute = []
+    for frase in frasi:
+        if len(" ".join(tenute + [frase]).split()) > parole:
+            break
+        tenute.append(frase)
+    if tenute:
+        return " ".join(tenute)
+    return " ".join(testo.split()[:parole]).rstrip(",;:")
+
+
+def _dentro(cornice, argomenti, testo):
+    """La cornice con il testo accorciato: in tutto al massimo PAROLE_FRASE parole (il testo almeno 8)."""
+    vuota = cornice % (tuple(argomenti) + ("",))
+    return cornice % (tuple(argomenti) + (breve(testo, max(8, PAROLE_FRASE - len(vuota.split()))),))
+
+
 def _testo_parlabile(testo):
     """Toglie percorsi di file, link e riferimenti ai messaggi: non si leggono a voce."""
     testo = re.sub(r"\(\s*messaggio:[^)]*\)?", " ", testo or "", flags=re.I)
-    testo = re.sub(r"(https?://|/Users/|~/)\S+", " ", testo)
+    testo = senza_link(testo)
     testo = re.sub(r"^\s*(?:%s),?\s*(che\s+)?(deve|devi)\s+" % NOMI_UTENTE_RE, "", testo, flags=re.I)
     testo = re.sub(r"\s+", " ", testo).strip(" .,;:")
     return testo[:1].upper() + testo[1:]
@@ -1121,20 +1187,29 @@ def _testo_parlabile(testo):
 _ultimo_avviso = {}   # progetto -> ora dell'ultimo avviso detto
 
 
+def _senza_doppio_punto(frase):
+    """«Approvi?. Come rispondo?» -> «Approvi? Come rispondo?»"""
+    return re.sub(r"([?!])\.(?=\s|$)", r"\1", frase)
+
+
 def _frase_avviso(voce):
+    return _senza_doppio_punto(_frase_avviso_grezza(voce))
+
+
+def _frase_avviso_grezza(voce):
     progetto = voce.get("progetto") or t("una sessione")
     testo = _testo_parlabile(voce.get("testo"))
     if voce.get("tipo") == "domanda":
-        return t("Da %s: %s. Come rispondo?") % (progetto, testo)
-    dettaglio = voce.get("dettaglio") or ""
-    if len(dettaglio) > 250:  # domanda lunga: la riduco per la voce (domanda + opzioni)
-        breve = _testo_parlabile(modulo_cervello.domanda_per_voce(dettaglio))
-        if breve:
-            return t("Da %s: %s. Come rispondo?") % (progetto, breve)
+        return _dentro(t("Da %s: %s. Come rispondo?"), (progetto,), testo)
+    serve = t("Da %s, serve una %s: %s. Come rispondo?")
+    dettaglio = _testo_parlabile(voce.get("dettaglio") or "")
+    if len(dettaglio.split()) > PAROLE_AVVISO:  # lunga: la riassume il modello (domanda + opzioni)
+        riassunto = breve(_testo_parlabile(modulo_cervello.domanda_per_voce(dettaglio)), PAROLE_RIASSUNTO)
+        if riassunto:
+            return t("Da %s: %s. Come rispondo?") % (progetto, riassunto)
     elif dettaglio:
-        return t("Da %s, serve una %s: %s. Come rispondo?") % (progetto, t(voce.get("tipo") or ""),
-                                                           _testo_parlabile(dettaglio))
-    return t("Da %s, serve una %s: %s. Come rispondo?") % (progetto, t(voce.get("tipo") or ""), testo)
+        return _dentro(serve, (progetto, t(voce.get("tipo") or "")), dettaglio)
+    return _dentro(serve, (progetto, t(voce.get("tipo") or "")), testo)
 
 
 # -------------------------------------------------------------- Google Chat
@@ -1204,13 +1279,15 @@ def giro_chat(adesso=None):
         ultima = _promemoria_chat.get(voce["chat_id"])
         if ultima is not None and adesso - ultima < modulo_chat.PROMEMORIA:
             continue
-        testo = _testo_parlabile(voce.get("testo"))[:300]
+        testo = _testo_parlabile(voce.get("testo"))
         numero = numeri_parlati.parola(voce.get("numero") or 0, lingua())
         if ultima is None:
-            frase = con_numero(t("Da %s: %s. Come rispondo?") % (voce.get("mittente") or "?", testo),
+            frase = con_numero(_senza_doppio_punto(_dentro(t("Da %s: %s. Come rispondo?"),
+                                                           (voce.get("mittente") or "?",), testo)),
                                voce.get("numero"), "Messaggio %s, ")
         else:
-            frase = t("Ti ricordo il messaggio %s, da %s: %s.") % (numero, voce.get("mittente") or "?", testo)
+            frase = _senza_doppio_punto(_dentro(t("Ti ricordo il messaggio %s, da %s: %s."),
+                                                (numero, voce.get("mittente") or "?"), testo))
         _promemoria_chat[voce["chat_id"]] = adesso
         _in_coda({"testo": frase, "da": "chat", "progetto": "chat", "quando": adesso})
         _cervello.annota_avviso("chat", frase, domanda=False)
@@ -1354,7 +1431,7 @@ def nome_da_dire(scheda):
 
 
 def frase_domanda(scheda):
-    domanda = _testo_parlabile(scheda.get("domanda") or scheda.get("oggetto") or "")
+    domanda = breve(_testo_parlabile(scheda.get("domanda") or scheda.get("oggetto") or ""))
     if domanda and domanda[-1] not in "?.!":
         domanda += "."
     dette = modulo_cervello.opzioni_per_voce(scheda)

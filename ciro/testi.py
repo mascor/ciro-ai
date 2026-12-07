@@ -114,6 +114,7 @@ EN = {
         "This is the first time we talk: I'll guide you through a fifty-second calibration.",
     # --- notices and summaries (server.py)
     "Da %s: %s": "From %s: %s",
+    "link nel pannello": "link in the panel",
     "una sessione": "a session",
     " Scrivila nel campo protetto della pagina.": " Type it in the protected field on the page.",
     " Consiglia %s.": " I recommend %s.",
