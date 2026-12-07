@@ -1807,10 +1807,6 @@ def nome_credenziale(scheda):
     return modulo_posta.slug(scheda.get("oggetto") or "credenziale")
 
 
-def _tra_virgolette(testo):
-    return '"%s"' % testo.replace("\\", "\\\\").replace('"', '\\"')
-
-
 def salva_credenziale(domanda_id, nome, valore):
     """Salva nel Portachiavi come ciro-<progetto>-<nome> e risponde alla sessione.
     ValueError per richieste non valide; RuntimeError se il Portachiavi rifiuta."""
@@ -1827,11 +1823,9 @@ def salva_credenziale(domanda_id, nome, valore):
         raise ValueError("valore non valido (vuoto, troppo lungo o su piu' righe)")
     progetto = str(scheda.get("progetto") or "").lower()
     servizio = "ciro-%s-%s" % (progetto, nome)
-    comando = "add-generic-password -U -s %s -a %s -w %s\n" % (
-        _tra_virgolette(servizio), _tra_virgolette(progetto), _tra_virgolette(valore))
-    esito = subprocess.run(["security", "-i"], input=comando, capture_output=True, text=True, timeout=20)
-    del comando
-    if esito.returncode != 0 or "error" in ((esito.stdout or "") + (esito.stderr or "")).lower():
+    try:
+        piattaforma.salva_segreto(servizio, progetto, valore)
+    except RuntimeError:
         registra("errore-credenziale", domanda_id=scheda["id"], nome=nome)
         raise RuntimeError("il Portachiavi non ha accettato la credenziale")
     opzioni = scheda.get("opzioni") or {}

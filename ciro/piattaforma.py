@@ -6,6 +6,7 @@ path comes first, as before; elsewhere the program is looked up in the PATH.
 
 import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -36,3 +37,32 @@ def programma_hex():
         if percorso.is_file():
             return str(percorso)
     return ""
+
+
+# --- secrets (#87): the macOS Keychain; Linux and Windows come later (docs/portability.md)
+
+def _tra_virgolette(testo):
+    return '"%s"' % str(testo).replace("\\", "\\\\").replace('"', '\\"')
+
+
+def leggi_segreto(servizio, timeout=5):
+    """The secret saved under `servizio`, or None (missing, refused, no Keychain)."""
+    try:
+        esito = subprocess.run(["security", "find-generic-password", "-s", servizio, "-w"],
+                               capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if esito.returncode != 0:
+        return None
+    return esito.stdout.strip() or None
+
+
+def salva_segreto(servizio, account, valore):
+    """Saves (or replaces) a secret. Through `security -i` on stdin: the value never appears
+    in the arguments of a command (visible to every process). RuntimeError if refused."""
+    comando = "add-generic-password -U -s %s -a %s -w %s\n" % (
+        _tra_virgolette(servizio), _tra_virgolette(account), _tra_virgolette(valore))
+    esito = subprocess.run(["security", "-i"], input=comando, capture_output=True, text=True, timeout=20)
+    del comando
+    if esito.returncode != 0 or "error" in ((esito.stdout or "") + (esito.stderr or "")).lower():
+        raise RuntimeError("the Keychain refused the secret")
