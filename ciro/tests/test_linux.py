@@ -1,6 +1,7 @@
 """#90: Linux. Secrets through secret-tool and the install script, with fake programs.
 Run from ciro/: python3 -m unittest tests.test_linux"""
 
+import os
 import subprocess
 import tempfile
 import unittest
@@ -23,7 +24,8 @@ class TestSegretiLinux(unittest.TestCase):
                 raise self.risposta
             return self.risposta
         for patch in (mock.patch.object(piattaforma.subprocess, "run", finto_run),
-                      mock.patch.object(piattaforma.sys, "platform", "linux")):
+                      mock.patch.object(piattaforma.sys, "platform", "linux"),
+                      mock.patch.object(piattaforma, "WINDOWS", False)):
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -53,6 +55,7 @@ class TestSegretiLinux(unittest.TestCase):
             piattaforma.salva_segreto("s", "a", "v")
 
 
+@unittest.skipIf(os.name == "nt", "a bash script (#91)")
 class TestInstallaLinux(unittest.TestCase):
     """The script with a fake uname, apt-get and sudo: it runs the same on macOS and in CI."""
 

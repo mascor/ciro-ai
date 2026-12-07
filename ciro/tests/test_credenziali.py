@@ -18,9 +18,10 @@ class TestCredenziali(BaseCiro):
     def setUp(self):
         super().setUp()
         # the macOS Keychain path, on any system (Linux: tests/test_linux.py)
-        patch_sistema = mock.patch.object(server.piattaforma.sys, "platform", "darwin")
-        patch_sistema.start()
-        self.addCleanup(patch_sistema.stop)
+        for patch in (mock.patch.object(server.piattaforma.sys, "platform", "darwin"),
+                      mock.patch.object(server.piattaforma, "WINDOWS", False)):
+            patch.start()
+            self.addCleanup(patch.stop)
         self.chiamate = []
         self.run_prima = server.subprocess.run
 

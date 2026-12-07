@@ -33,8 +33,8 @@ class TestProgramma(unittest.TestCase):
         self.assertEqual(piattaforma.programma("ffmpeg"), atteso)
 
     def test_poi_il_path(self):
-        atteso = eseguibile(self.altrove, "ffmpeg")
-        self.assertEqual(piattaforma.programma("ffmpeg"), atteso)
+        atteso = eseguibile(self.altrove, "ffmpeg.exe" if os.name == "nt" else "ffmpeg")
+        self.assertEqual(os.path.normcase(piattaforma.programma("ffmpeg")), os.path.normcase(atteso))
 
     def test_variabile_vince(self):
         eseguibile(self.homebrew, "whisper-server")
@@ -83,7 +83,8 @@ class TestSegreti(unittest.TestCase):
             return self.risposta
         # the macOS Keychain path, on any system (Linux: tests/test_linux.py)
         for patch in (mock.patch.object(piattaforma.subprocess, "run", finto_run),
-                      mock.patch.object(piattaforma.sys, "platform", "darwin")):
+                      mock.patch.object(piattaforma.sys, "platform", "darwin"),
+                      mock.patch.object(piattaforma, "WINDOWS", False)):
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -116,3 +117,15 @@ class TestSegreti(unittest.TestCase):
         self.risposta = subprocess.CompletedProcess([], 0, "security: error: refused", "")
         with self.assertRaises(RuntimeError):
             piattaforma.salva_segreto("s", "a", "v")
+
+
+@unittest.skipUnless(os.name == "nt", "the real Credential Manager exists only on Windows (#91)")
+class TestSegretiWindowsVeri(unittest.TestCase):
+    def test_salva_leggi_cancella(self):
+        nome = "ciro-test-%d" % os.getpid()
+        self.addCleanup(piattaforma.cancella_segreto_windows, nome)
+        self.assertIsNone(piattaforma.leggi_segreto(nome))
+        piattaforma.salva_segreto(nome, "test", "valore-di-prova è")
+        self.assertEqual(piattaforma.leggi_segreto(nome), "valore-di-prova è")
+        piattaforma.salva_segreto(nome, "test", "nuovo")
+        self.assertEqual(piattaforma.leggi_segreto(nome), "nuovo")

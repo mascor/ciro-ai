@@ -5,7 +5,10 @@ esecutori (osascript, afplay, say): nessuna notifica, voce o suono veri."""
 
 import ast
 import contextlib
-import fcntl
+try:
+    import fcntl
+except ImportError:   # Windows: the tests that use it are skipped (#91)
+    fcntl = None
 import io
 import json
 import os
@@ -94,6 +97,8 @@ VARIABILI = ("POSTA_RADICE", "POSTA_OSASCRIPT", "POSTA_FINTO_LOG", "POSTA_INTERV
 
 class BasePosta(unittest.TestCase):
     def setUp(self):
+        if os.name == "nt":
+            self.skipTest("fake osascript/afplay/say are POSIX scripts; Windows alerts: test_posta_windows")
         self.tmp = Path(tempfile.mkdtemp(prefix="posta-test-"))
         self.radice = self.tmp / "posta"
         self.radice.mkdir()

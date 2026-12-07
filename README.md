@@ -291,6 +291,21 @@ the macOS Keychain, e.g. `secret-tool store --label=ciro-deepseek service ciro-d
 
 ---
 
+## Installation (Windows, early)
+
+Windows support is new (#91): tested in CI on Windows, not yet on a real PC. Reports welcome.
+
+- Install Python 3.12, ffmpeg (`winget install ffmpeg`) and whisper.cpp (release binaries from
+  github.com/ggml-org/whisper.cpp, `whisper-cli.exe` and `whisper-server.exe` in the `PATH`).
+- `python ciro\strumenti\scarica_modelli.py` downloads the models; the Kokoro virtual environment
+  is the same as on macOS (step 3), with `venv\Scripts\python.exe`.
+- Start: `ciro\windows\avvia.cmd`. At login: a Task Scheduler entry running
+  `ciro\windows\avvia.cmd --server` (`schtasks /create /sc onlogon /tn Ciro /tr "<path>\avvia.cmd --server"`).
+- Secrets go to the Credential Manager (generic credentials) under the same names as in the macOS
+  Keychain, e.g. `ciro-deepseek`. Mailbox alerts use PowerShell (notification, sound, voice).
+
+---
+
 ## Using it
 
 | You say | Ciro does |

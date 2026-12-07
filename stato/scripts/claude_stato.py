@@ -148,6 +148,8 @@ def processo_vivo(pid):
         return False
     if numero <= 0:
         return False
+    if os.name == "nt":
+        return _processo_vivo_windows(numero)
     try:
         os.kill(numero, 0)
     except ProcessLookupError:
@@ -176,11 +178,28 @@ def leggi_file_sessione(percorso):
 # comando; Windows cambiera' solo questo blocco (docs/portability.md).
 
 COMANDO_PS = ("/bin/ps", "-axo", "command")
+# Windows (#91): the command lines of all processes through PowerShell
+COMANDO_PS_WINDOWS = ("powershell", "-NoProfile", "-NonInteractive", "-Command",
+                      "Get-CimInstance Win32_Process | ForEach-Object { $_.CommandLine }")
+
+
+def _processo_vivo_windows(numero):
+    """os.kill(pid, 0) on Windows would send Ctrl-C (signal 0 is CTRL_C_EVENT): ask the system."""
+    import ctypes
+    kernel32 = ctypes.windll.kernel32
+    maniglia = kernel32.OpenProcess(0x1000, False, numero)   # PROCESS_QUERY_LIMITED_INFORMATION
+    if not maniglia:
+        return ctypes.GetLastError() == 5   # access denied: it exists, it is not ours
+    try:
+        codice = ctypes.c_ulong()
+        return bool(kernel32.GetExitCodeProcess(maniglia, ctypes.byref(codice))) and codice.value == 259
+    finally:
+        kernel32.CloseHandle(maniglia)
 
 
 def leggi_ps(comando=None):
     """Righe di "ps -axo command"; None se il comando non risponde."""
-    comando = list(comando or COMANDO_PS)
+    comando = list(comando or (COMANDO_PS_WINDOWS if os.name == "nt" else COMANDO_PS))
     try:
         risultato = subprocess.run(
             comando,

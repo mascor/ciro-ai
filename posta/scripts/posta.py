@@ -14,7 +14,6 @@ La radice si puo' cambiare con la variabile d'ambiente POSTA_RADICE.
 
 import argparse
 import errno
-import fcntl
 import json
 import os
 import re
@@ -27,6 +26,12 @@ import time
 import unicodedata
 from datetime import datetime
 from pathlib import Path
+
+try:
+    import fcntl
+except ImportError:   # Windows (#91)
+    fcntl = None
+    import msvcrt
 
 RADICE_PREDEFINITA = Path.home() / ".posta-agenti"
 
@@ -60,6 +65,7 @@ STATO_AVVISATI = ".avvisati.json"
 VOCI_STATO_MAX = 2000
 SUONO_PREDEFINITO = "/System/Library/Sounds/Sosumi.aiff"
 SUONO_PREDEFINITO_LINUX = "/usr/share/sounds/freedesktop/stereo/message.oga"
+SUONO_PREDEFINITO_WINDOWS = r"C:\Windows\Media\Windows Notify System Generic.wav"
 VOCE_PREDEFINITA = "Alice"
 
 # Lock che mette le voci in fila: un solo processo suona e parla per volta.
@@ -197,6 +203,32 @@ def _una_riga(testo):
     return " ".join(str(testo).replace("\r", "\n").split("\n")).strip()
 
 
+
+# Blocco esclusivo di un file (#91): flock su macOS e Linux, msvcrt su Windows.
+def _blocca_file(fd, senza_attesa=False):
+    if fcntl is not None:
+        fcntl.flock(fd, fcntl.LOCK_EX | (fcntl.LOCK_NB if senza_attesa else 0))
+        return
+    os.lseek(fd, 0, os.SEEK_SET)
+    if senza_attesa:
+        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        return
+    while True:   # LK_LOCK riprova solo una volta al secondo: tentativi rapidi, e si aspetta come flock
+        try:
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            return
+        except OSError:
+            time.sleep(0.02)
+
+
+def _sblocca_file(fd):
+    if fcntl is not None:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        return
+    os.lseek(fd, 0, os.SEEK_SET)
+    msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+
+
 def scrivi_atomico(destinazione, contenuto, modo=0o600):
     """Scrive su un temporaneo nascosto nella stessa cartella e poi os.replace."""
     destinazione = Path(destinazione)
@@ -272,13 +304,13 @@ def scrivi_registro(evento, casella="-", identificativo="-", dettagli=None):
         fd = os.open(str(percorso), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         ruotato = False
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX)
+            _blocca_file(fd)
             try:
                 ruotato = _ruota_registro(fd, percorso)
                 if not ruotato:
                     os.write(fd, dati)
             finally:
-                fcntl.flock(fd, fcntl.LOCK_UN)
+                _sblocca_file(fd)
         finally:
             os.close(fd)
         if not ruotato:
@@ -501,6 +533,23 @@ def _su_linux():
     return sys.platform.startswith("linux") and not os.environ.get("POSTA_OSASCRIPT")
 
 
+def _su_windows():
+    """Windows (#91), salvo quando gli eseguibili macOS sono scelti a mano (i test)."""
+    return os.name == "nt" and not os.environ.get("POSTA_OSASCRIPT")
+
+
+def _powershell(script):
+    """Comando PowerShell con lo script codificato: nessun testo finisce interpretato."""
+    import base64
+    codificato = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+    return ["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", codificato]
+
+
+def _letterale_ps(testo):
+    """Stringa PowerShell tra apici singoli: nessuna espansione, l'apice si raddoppia."""
+    return "'" + _una_riga(testo).replace("'", "''") + "'"
+
+
 def _escape_osascript(testo):
     """Escape per stringhe tra virgolette negli script osascript."""
     testo = _una_riga(testo)
@@ -520,7 +569,11 @@ def _eseguibile_say():
 
 
 def _file_suono():
-    return os.environ.get("POSTA_SUONO") or (SUONO_PREDEFINITO_LINUX if _su_linux() else SUONO_PREDEFINITO)
+    if os.environ.get("POSTA_SUONO"):
+        return os.environ["POSTA_SUONO"]
+    if _su_windows():
+        return SUONO_PREDEFINITO_WINDOWS
+    return SUONO_PREDEFINITO_LINUX if _su_linux() else SUONO_PREDEFINITO
 
 
 def _nome_voce():
@@ -529,7 +582,13 @@ def _nome_voce():
 
 def _notifica(titolo, testo):
     """Notifica senza suono proprio: il suono lo fa afplay (paplay su Linux)."""
-    if _su_linux():
+    if _su_windows():
+        comando = _powershell(
+            "Add-Type -AssemblyName System.Windows.Forms; $n = New-Object System.Windows.Forms.NotifyIcon; "
+            "$n.Icon = [System.Drawing.SystemIcons]::Information; $n.Visible = $true; "
+            "$n.ShowBalloonTip(8000, %s, %s, 'Info'); Start-Sleep -Seconds 8; $n.Dispose()"
+            % (_letterale_ps(titolo), _letterale_ps(testo)))
+    elif _su_linux():
         comando = [os.environ.get("POSTA_NOTIFY_SEND") or "notify-send", _una_riga(titolo), _una_riga(testo)]
     else:
         comando = [_eseguibile_osascript(), "-e", 'display notification "%s" with title "%s"' % (
@@ -544,14 +603,14 @@ def _notifica(titolo, testo):
             timeout=30,
         )
     except (OSError, subprocess.SubprocessError):
-        if not _su_linux():
+        if not (_su_linux() or _su_windows()):
             raise   # macOS: come prima
-        # Linux senza notify-send (libnotify-bin): l'avviso resta suono e voce
+        # Linux senza notify-send (libnotify-bin), Windows senza PowerShell: restano suono e voce
 
 
 def _voce_esiste(voce):
     """True se 'say' conosce la voce (elenco di 'say -v ?'); su Linux spd-say usa la sua."""
-    if _su_linux() and not os.environ.get("POSTA_SAY"):
+    if (_su_linux() or _su_windows()) and not os.environ.get("POSTA_SAY"):
         return False
     try:
         risultato = subprocess.run(
@@ -573,6 +632,9 @@ def _voce_esiste(voce):
 
 
 def _comando_voce(frase):
+    if _su_windows() and not os.environ.get("POSTA_SAY"):
+        return _powershell("Add-Type -AssemblyName System.Speech; "
+                           "(New-Object System.Speech.Synthesis.SpeechSynthesizer).Speak(%s)" % _letterale_ps(frase))
     voce = _nome_voce()
     if _voce_esiste(voce):
         return [_eseguibile_say(), "-v", voce, frase]
@@ -580,7 +642,9 @@ def _comando_voce(frase):
 
 
 def _comando_suono(percorso):
-    """Comando che suona un file audio."""
+    """Comando che suona un file audio (su Windows un .wav, con PowerShell)."""
+    if _su_windows() and not os.environ.get("POSTA_AFPLAY"):
+        return _powershell("(New-Object Media.SoundPlayer %s).PlaySync()" % _letterale_ps(str(percorso)))
     return [_eseguibile_afplay(), str(percorso)]
 
 
@@ -696,10 +760,10 @@ def _prendi_lock_voce(attesa=None):
     scadenza = time.monotonic() + attesa
     while True:
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            _blocca_file(fd, senza_attesa=True)
             return fd, None
         except OSError as errore:
-            if errore.errno not in (errno.EACCES, errno.EAGAIN):
+            if errore.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
                 os.close(fd)
                 return None, "lock non ottenibile (%s)" % errore
         if time.monotonic() >= scadenza:
@@ -710,7 +774,7 @@ def _prendi_lock_voce(attesa=None):
 
 def _rilascia_lock_voce(fd):
     try:
-        fcntl.flock(fd, fcntl.LOCK_UN)
+        _sblocca_file(fd)
     except OSError:
         pass
     try:

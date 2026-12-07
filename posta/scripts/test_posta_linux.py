@@ -15,6 +15,7 @@ class TestPostaLinux(unittest.TestCase):
     def setUp(self):
         ambiente = {k: v for k, v in os.environ.items() if k not in VARIABILI}
         for patch in (mock.patch.object(posta.sys, "platform", "linux"),
+                      mock.patch.object(posta, "_su_windows", return_value=False),
                       mock.patch.dict(os.environ, ambiente, clear=True)):
             patch.start()
             self.addCleanup(patch.stop)
