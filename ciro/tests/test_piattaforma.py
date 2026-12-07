@@ -81,9 +81,11 @@ class TestSegreti(unittest.TestCase):
             if isinstance(self.risposta, Exception):
                 raise self.risposta
             return self.risposta
-        patch = mock.patch.object(piattaforma.subprocess, "run", finto_run)
-        patch.start()
-        self.addCleanup(patch.stop)
+        # the macOS Keychain path, on any system (Linux: tests/test_linux.py)
+        for patch in (mock.patch.object(piattaforma.subprocess, "run", finto_run),
+                      mock.patch.object(piattaforma.sys, "platform", "darwin")):
+            patch.start()
+            self.addCleanup(patch.stop)
 
     def test_leggi(self):
         self.assertEqual(piattaforma.leggi_segreto("ciro-deepseek"), "segreto")
