@@ -11,8 +11,10 @@ Run from ciro/: python3 -m unittest tests.test_hex
 import io
 import json
 import subprocess
+import tempfile
 import unittest
 import wave
+from pathlib import Path
 from unittest import mock
 
 from tests.test_coordinamento_ciro import server
@@ -33,6 +35,15 @@ def esito(uscita="", codice=0, errore=""):
 
 
 class TestHex(unittest.TestCase):
+    def setUp(self):
+        # a fake model file: the tests never need the real whisper models (#81)
+        cartella = Path(tempfile.mkdtemp())
+        finto = cartella / "ggml-large-v3-turbo-q5_0.bin"
+        finto.write_bytes(b"finto")
+        patch_modello = mock.patch.object(server, "MODELLO_WHISPER", finto)
+        patch_modello.start()
+        self.addCleanup(patch_modello.stop)
+
     def test_legge_il_testo(self):
         risposta = json.dumps({"version": 4, "status": "transcript", "text": "Come stanno le sessioni?"})
         with mock.patch.object(server, "HEX", "/finto/hex"), \
@@ -67,8 +78,7 @@ class TestHex(unittest.TestCase):
             return "bi"
 
         with mock.patch.object(server, "trascrivi_hex", finto_hex), \
-                mock.patch.object(server, "trascrivi_whisper", finto_whisper), \
-                mock.patch.object(server, "MODELLO_WHISPER", server.MODELLO_WHISPER):
+                mock.patch.object(server, "trascrivi_whisper", finto_whisper):
             self.assertEqual(server.trascrivi(wav_di(5)),
                              "la sessione ha finito il lavoro sul gantt")
             self.assertEqual(server.trascrivi(wav_di(1.5)), "bi")
