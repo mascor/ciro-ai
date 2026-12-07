@@ -842,6 +842,7 @@ with open(os.environ["POSTA_AUDIO_LOG"], "a", encoding="utf-8") as scrittura:
 """
 
 
+@unittest.skipIf(os.name == "nt", "fake programs are POSIX scripts (#91)")
 class TestAvvisoConPosta(unittest.TestCase):
     """Integrazione con il vero posta.py, ma con osascript/afplay/say finti."""
 
@@ -950,6 +951,7 @@ class TestAscoltoPosta(unittest.TestCase):
         self.assertIsNone(cs.ascolta_posta([], ""))
         self.assertEqual(cs.caselle_in_ascolto([None, 3, "x"]), set())
 
+    @unittest.skipIf(os.name == "nt", "the fake ps is a POSIX script (#91)")
     def test_leggi_ps_con_eseguibile_finto(self):
         cartella = tempfile.mkdtemp(prefix="finto-ps-")
         self.addCleanup(shutil.rmtree, cartella, True)

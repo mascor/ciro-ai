@@ -129,4 +129,10 @@ class ServerWhisper:
 
 def ferma_vecchi():
     """Servers left by a previous Ciro (killed without cleaning up): recognised by SEGNO."""
+    if piattaforma.WINDOWS:   # no pkill (#91): the processes whose command line has SEGNO
+        filtro = "$_.CommandLine -like '*whisper-server*%s*'" % SEGNO
+        subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                        "Get-CimInstance Win32_Process | Where-Object { %s } | "
+                        "Invoke-CimMethod -MethodName Terminate" % filtro], capture_output=True)
+        return
     subprocess.run(["pkill", "-f", "whisper-server.*" + SEGNO], capture_output=True)

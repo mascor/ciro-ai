@@ -167,7 +167,8 @@ class TestDomande(BaseDomande):
         creata = domande.crea(scheda_base())
         percorso = self.file_scheda(creata["id"])
         self.assertEqual(json.loads(percorso.read_text(encoding="utf-8"))["id"], creata["id"])
-        self.assertEqual(percorso.stat().st_mode & 0o777, 0o600)
+        if os.name != "nt":   # no POSIX permissions on Windows (#91)
+            self.assertEqual(percorso.stat().st_mode & 0o777, 0o600)
 
 
 if __name__ == "__main__":

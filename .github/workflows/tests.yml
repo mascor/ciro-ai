@@ -37,10 +37,13 @@ jobs:
       - name: ffmpeg (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
+      - name: ffmpeg (Windows)
+        if: runner.os == 'Windows'
+        run: choco install ffmpeg -y --no-progress
       - name: mailbox
         if: always()
         working-directory: posta/scripts
-        run: python -m unittest test_posta test_domande test_coordinatore test_posta_linux
+        run: python -m unittest test_posta test_domande test_coordinatore test_posta_linux test_posta_windows
       - name: session status
         if: always()
         working-directory: stato/scripts

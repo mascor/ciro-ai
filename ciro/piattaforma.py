@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 HOMEBREW = Path("/opt/homebrew/bin")
+WINDOWS = os.name == "nt"
 
 
 def programma(nome, variabile=None):
@@ -39,8 +40,59 @@ def programma_hex():
     return ""
 
 
-# --- secrets (#87, #90): the macOS Keychain; on Linux the Secret Service (secret-tool,
-# package libsecret-tools), with the same names. Windows comes later (docs/portability.md).
+# --- secrets (#87, #90, #91): the macOS Keychain; on Linux the Secret Service (secret-tool,
+# package libsecret-tools); on Windows the Credential Manager (generic credentials, through
+# ctypes: no extra package). The same names everywhere.
+
+def _credenziali_windows():
+    import ctypes
+    from ctypes import wintypes
+
+    class CREDENZIALE(ctypes.Structure):
+        _fields_ = [("Flags", wintypes.DWORD), ("Type", wintypes.DWORD), ("TargetName", wintypes.LPWSTR),
+                    ("Comment", wintypes.LPWSTR), ("LastWritten", wintypes.FILETIME),
+                    ("CredentialBlobSize", wintypes.DWORD), ("CredentialBlob", ctypes.POINTER(ctypes.c_ubyte)),
+                    ("Persist", wintypes.DWORD), ("AttributeCount", wintypes.DWORD),
+                    ("Attributes", ctypes.c_void_p), ("TargetAlias", wintypes.LPWSTR),
+                    ("UserName", wintypes.LPWSTR)]
+
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    advapi32.CredReadW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+                                   ctypes.POINTER(ctypes.POINTER(CREDENZIALE))]
+    advapi32.CredWriteW.argtypes = [ctypes.POINTER(CREDENZIALE), wintypes.DWORD]
+    advapi32.CredDeleteW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD]
+    advapi32.CredFree.argtypes = [ctypes.c_void_p]
+    return ctypes, CREDENZIALE, advapi32
+
+
+def _leggi_windows(servizio):
+    ctypes, CREDENZIALE, advapi32 = _credenziali_windows()
+    puntatore = ctypes.POINTER(CREDENZIALE)()
+    if not advapi32.CredReadW(servizio, 1, 0, ctypes.byref(puntatore)):   # 1 = CRED_TYPE_GENERIC
+        return None
+    try:
+        voce = puntatore.contents
+        return ctypes.string_at(voce.CredentialBlob, voce.CredentialBlobSize).decode("utf-8").strip() or None
+    finally:
+        advapi32.CredFree(puntatore)
+
+
+def _salva_windows(servizio, account, valore):
+    ctypes, CREDENZIALE, advapi32 = _credenziali_windows()
+    dati = valore.encode("utf-8")
+    memoria = (ctypes.c_ubyte * len(dati)).from_buffer_copy(dati)
+    voce = CREDENZIALE(Type=1, TargetName=servizio, UserName=account, Persist=2,   # 2 = LOCAL_MACHINE
+                       CredentialBlobSize=len(dati),
+                       CredentialBlob=ctypes.cast(memoria, ctypes.POINTER(ctypes.c_ubyte)))
+    if not advapi32.CredWriteW(ctypes.byref(voce), 0):
+        raise RuntimeError("the Credential Manager refused the secret")
+
+
+def cancella_segreto_windows(servizio):
+    """Only for the tests on Windows: removes a generic credential."""
+    _, _, advapi32 = _credenziali_windows()
+    return bool(advapi32.CredDeleteW(servizio, 1, 0))
+
 
 def _linux():
     return sys.platform.startswith("linux")
@@ -52,6 +104,11 @@ def _tra_virgolette(testo):
 
 def leggi_segreto(servizio, timeout=5):
     """The secret saved under `servizio`, or None (missing, refused, no Keychain)."""
+    if WINDOWS:
+        try:
+            return _leggi_windows(servizio)
+        except (OSError, AttributeError, UnicodeDecodeError):
+            return None
     comando = (["secret-tool", "lookup", "service", servizio] if _linux()
                else ["security", "find-generic-password", "-s", servizio, "-w"])
     try:
@@ -66,6 +123,9 @@ def leggi_segreto(servizio, timeout=5):
 def salva_segreto(servizio, account, valore):
     """Saves (or replaces) a secret. Through `security -i` on stdin: the value never appears
     in the arguments of a command (visible to every process). RuntimeError if refused."""
+    if WINDOWS:
+        _salva_windows(servizio, account, valore)
+        return
     if _linux():   # secret-tool reads the secret from stdin too
         try:
             esito = subprocess.run(["secret-tool", "store", "--label=" + servizio, "service", servizio,

@@ -14,7 +14,7 @@ import re
 import tempfile
 import time
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 try:
@@ -91,7 +91,10 @@ def _percorso(identificativo: str) -> Path:
 
 
 def _ora(istante: float) -> str:
-    return datetime.fromtimestamp(istante).astimezone().isoformat(timespec="seconds")
+    try:
+        return datetime.fromtimestamp(istante).astimezone().isoformat(timespec="seconds")
+    except (OSError, OverflowError, ValueError):   # Windows: istanti vicini al 1970 (#91)
+        return datetime.fromtimestamp(istante, timezone.utc).isoformat(timespec="seconds")
 
 
 
