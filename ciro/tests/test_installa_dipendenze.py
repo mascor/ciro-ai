@@ -3,6 +3,7 @@ Run from ciro/: python3 -m unittest tests.test_installa_dipendenze"""
 
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -19,6 +20,7 @@ esac
 """
 
 
+@unittest.skipUnless(sys.platform == "darwin", "the script is for macOS (Linux: ciro/linux/installa.sh)")
 class TestInstallaDipendenze(unittest.TestCase):
     def setUp(self):
         self.prefisso = Path(tempfile.mkdtemp())

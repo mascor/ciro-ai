@@ -1,7 +1,7 @@
 # Test suites on macOS, Ubuntu and Windows (#89, docs/portability.md step 4).
 # No models are downloaded: whisper is left out (CIRO_TEST_SENZA_WHISPER=1, #81).
-# Ubuntu and Windows are expected to fail until the Linux and Windows issues of M10
-# are done: they do not block a PR (continue-on-error), macOS does.
+# Windows is expected to fail until its M10 issue (#91) is done: it does not block a PR
+# (continue-on-error); macOS and Ubuntu (#90) do.
 name: tests
 
 on:
@@ -19,7 +19,7 @@ jobs:
       matrix:
         os: [macos-latest, ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ matrix.os != 'macos-latest' }}
+    continue-on-error: ${{ matrix.os == 'windows-latest' }}
     env:
       CIRO_TEST_SENZA_WHISPER: "1"
       PYTHONIOENCODING: utf-8
@@ -34,10 +34,13 @@ jobs:
       - name: ffmpeg (macOS)
         if: runner.os == 'macOS'
         run: brew install ffmpeg
+      - name: ffmpeg (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
       - name: mailbox
         if: always()
         working-directory: posta/scripts
-        run: python -m unittest test_posta test_domande test_coordinatore
+        run: python -m unittest test_posta test_domande test_coordinatore test_posta_linux
       - name: session status
         if: always()
         working-directory: stato/scripts

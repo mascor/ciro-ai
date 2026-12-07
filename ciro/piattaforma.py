@@ -39,7 +39,12 @@ def programma_hex():
     return ""
 
 
-# --- secrets (#87): the macOS Keychain; Linux and Windows come later (docs/portability.md)
+# --- secrets (#87, #90): the macOS Keychain; on Linux the Secret Service (secret-tool,
+# package libsecret-tools), with the same names. Windows comes later (docs/portability.md).
+
+def _linux():
+    return sys.platform.startswith("linux")
+
 
 def _tra_virgolette(testo):
     return '"%s"' % str(testo).replace("\\", "\\\\").replace('"', '\\"')
@@ -47,9 +52,10 @@ def _tra_virgolette(testo):
 
 def leggi_segreto(servizio, timeout=5):
     """The secret saved under `servizio`, or None (missing, refused, no Keychain)."""
+    comando = (["secret-tool", "lookup", "service", servizio] if _linux()
+               else ["security", "find-generic-password", "-s", servizio, "-w"])
     try:
-        esito = subprocess.run(["security", "find-generic-password", "-s", servizio, "-w"],
-                               capture_output=True, text=True, timeout=timeout)
+        esito = subprocess.run(comando, capture_output=True, text=True, timeout=timeout)
     except (OSError, subprocess.TimeoutExpired):
         return None
     if esito.returncode != 0:
@@ -60,6 +66,16 @@ def leggi_segreto(servizio, timeout=5):
 def salva_segreto(servizio, account, valore):
     """Saves (or replaces) a secret. Through `security -i` on stdin: the value never appears
     in the arguments of a command (visible to every process). RuntimeError if refused."""
+    if _linux():   # secret-tool reads the secret from stdin too
+        try:
+            esito = subprocess.run(["secret-tool", "store", "--label=" + servizio, "service", servizio,
+                                    "account", account], input=valore, capture_output=True, text=True,
+                                   timeout=20)
+        except (OSError, subprocess.TimeoutExpired):
+            raise RuntimeError("no Secret Service (install libsecret-tools)")
+        if esito.returncode != 0:
+            raise RuntimeError("the Secret Service refused the secret")
+        return
     comando = "add-generic-password -U -s %s -a %s -w %s\n" % (
         _tra_virgolette(servizio), _tra_virgolette(account), _tra_virgolette(valore))
     esito = subprocess.run(["security", "-i"], input=comando, capture_output=True, text=True, timeout=20)
