@@ -20,11 +20,12 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import piattaforma  # noqa: E402
 
 AUDIO = Path.home() / ".config/faccia/collaudi/audio"
 MODELLI = Path.home() / ".local/share/whisper-cpp"
 VAD = MODELLI / "ggml-silero-v5.1.2.bin"
-WHISPER = "/opt/homebrew/bin/whisper-cli"
+WHISPER = piattaforma.programma("whisper-cli")
 CANDIDATI = {
     "large-v3-turbo": "ggml-large-v3-turbo-q5_0.bin",
     "medium": "ggml-medium-q5_0.bin",

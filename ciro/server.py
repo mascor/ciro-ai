@@ -35,6 +35,7 @@ import whisper_caricato  # noqa: E402
 # domande strutturate: registro, coordinatore e posta (stessa cartella di posta.py)
 sys.path.insert(0, str(modulo_cervello.POSTA_SCRIPT.parent))
 import coordinatore  # noqa: E402
+import piattaforma  # noqa: E402
 import domande  # noqa: E402
 import posta as modulo_posta  # noqa: E402
 
@@ -48,14 +49,12 @@ MODELLO_WHISPER = Path.home() / ".local/share/whisper-cpp/ggml-large-v3-turbo-q5
 # trascritti, quindi niente "Grazie a tutti" inventati (misurato il 19/11/2026)
 MODELLO_VAD = Path(os.environ.get("CIRO_MODELLO_VAD") or
                    Path.home() / ".local/share/whisper-cpp/ggml-silero-v5.1.2.bin")
-WHISPER = "/opt/homebrew/bin/whisper-cli"
-FFMPEG = "/opt/homebrew/bin/ffmpeg"
+WHISPER = piattaforma.programma("whisper-cli")
+FFMPEG = piattaforma.programma("ffmpeg")
 # Hex (github.com/anomalyco/hex) trascrive le frasi lunghe con parakeet_v3: stesso
 # risultato di whisper sull'audio vero ma molto piu' veloce. Se manca o risponde
 # male (laboratorio «Transcribe files» spento) si usa whisper come sempre.
-HEX = os.environ.get("CIRO_HEX") or next(
-    (p for p in ("/Applications/Hex.app/Contents/MacOS/hex", "/opt/homebrew/bin/hex",
-                 str(Path.home() / ".local/bin/hex")) if Path(p).is_file()), "")
+HEX = piattaforma.programma_hex()
 MODELLO_HEX = os.environ.get("CIRO_MODELLO_HEX") or "parakeet_v3"
 
 CONFIG_FACCIA = Path.home() / ".config/faccia"
