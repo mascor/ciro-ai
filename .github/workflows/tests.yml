@@ -1,7 +1,7 @@
 # Test suites on macOS, Ubuntu and Windows (#89, docs/portability.md step 4).
 # No models are downloaded: whisper is left out (CIRO_TEST_SENZA_WHISPER=1, #81).
-# Windows is expected to fail until its M10 issue (#91) is done: it does not block a PR
-# (continue-on-error); macOS and Ubuntu (#90) do.
+# All three systems block a PR (#90, #91). On Windows the mailbox tests that use fake
+# POSIX programs are skipped; the Windows alert path has its own tests.
 name: tests
 
 on:
@@ -19,7 +19,6 @@ jobs:
       matrix:
         os: [macos-latest, ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ matrix.os == 'windows-latest' }}
     env:
       CIRO_TEST_SENZA_WHISPER: "1"
       PYTHONIOENCODING: utf-8
