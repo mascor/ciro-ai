@@ -196,12 +196,6 @@ def _una_riga(testo):
     return " ".join(str(testo).replace("\r", "\n").split("\n")).strip()
 
 
-def _escape_osascript(testo):
-    """Escape per stringhe tra virgolette negli script osascript."""
-    testo = _una_riga(testo)
-    return testo.replace("\\", "\\\\").replace('"', '\\"')
-
-
 def scrivi_atomico(destinazione, contenuto, modo=0o600):
     """Scrive su un temporaneo nascosto nella stessa cartella e poi os.replace."""
     destinazione = Path(destinazione)
@@ -474,6 +468,39 @@ def archivia(percorso_messaggio):
 # -------------------------------------------------------------------- avvisi
 
 
+def _nome_pronunciato(progetto):
+    """b2b_frontend e b2b-frontend diventano 'b2b frontend'."""
+    nome = re.sub(r"[_-]+", " ", str(progetto)).strip()
+    return re.sub(r"\s+", " ", nome)
+
+
+def _senza_markdown(testo):
+    """Toglie i segni di markdown dal testo che deve essere pronunciato."""
+    testo = str(testo or "")
+    testo = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", testo)   # [testo](link)
+    testo = testo.replace("**", "").replace("*", "").replace("`", "")
+    testo = testo.replace("#", "").replace("_", " ")
+    return " ".join(testo.split())
+
+
+def frase_avviso(progetto, azione):
+    """Frase pronunciata dalla voce per il progetto e l'azione."""
+    return FRASI[azione].format(p=_nome_pronunciato(progetto))
+
+
+# ------------------------------------------------- piattaforma (macOS, #88)
+# Tutto cio' che dipende dal sistema sta qui: notifica (osascript), suono (afplay),
+# voce (say), riga di comando di un processo (ps). Linux e Windows cambieranno solo
+# questo blocco (docs/portability.md); lo script resta senza import nuovi, perche'
+# le copie installate in ~/.posta-agenti/bin devono continuare a funzionare.
+
+
+def _escape_osascript(testo):
+    """Escape per stringhe tra virgolette negli script osascript."""
+    testo = _una_riga(testo)
+    return testo.replace("\\", "\\\\").replace('"', '\\"')
+
+
 def _eseguibile_osascript():
     return os.environ.get("POSTA_OSASCRIPT") or "/usr/bin/osascript"
 
@@ -509,26 +536,6 @@ def _notifica(titolo, testo):
     )
 
 
-def _nome_pronunciato(progetto):
-    """b2b_frontend e b2b-frontend diventano 'b2b frontend'."""
-    nome = re.sub(r"[_-]+", " ", str(progetto)).strip()
-    return re.sub(r"\s+", " ", nome)
-
-
-def _senza_markdown(testo):
-    """Toglie i segni di markdown dal testo che deve essere pronunciato."""
-    testo = str(testo or "")
-    testo = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", testo)   # [testo](link)
-    testo = testo.replace("**", "").replace("*", "").replace("`", "")
-    testo = testo.replace("#", "").replace("_", " ")
-    return " ".join(testo.split())
-
-
-def frase_avviso(progetto, azione):
-    """Frase pronunciata dalla voce per il progetto e l'azione."""
-    return FRASI[azione].format(p=_nome_pronunciato(progetto))
-
-
 def _voce_esiste(voce):
     """True se 'say' conosce la voce (elenco di 'say -v ?')."""
     try:
@@ -557,6 +564,45 @@ def _comando_voce(frase):
     return [_eseguibile_say(), frase]
 
 
+def _comando_suono(percorso):
+    """Comando che suona un file audio."""
+    return [_eseguibile_afplay(), str(percorso)]
+
+
+def _comando_di(pid):
+    """Riga di comando del processo (ps command=), o stringa vuota."""
+    try:
+        risultato = subprocess.run(
+            ["/bin/ps", "-p", str(int(pid)), "-o", "command="],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            check=False,
+            timeout=10,
+            universal_newlines=True,
+        )
+    except (OSError, subprocess.SubprocessError, TypeError, ValueError):
+        return ""
+    righe = [riga.strip() for riga in (risultato.stdout or "").splitlines()
+             if riga.strip()]
+    return righe[0] if righe else ""
+
+
+def _e_la_voce(pid):
+    """True se il PID e' ancora il processo che pronuncia (say o il finto say)."""
+    comando = _comando_di(pid)
+    if not comando:
+        return False
+    attesi = {"say", os.path.basename(_eseguibile_say())}
+    for pezzo in comando.split():
+        if os.path.basename(pezzo) in attesi:
+            return True
+    return False
+
+
+# ------------------------------------------------- fine piattaforma
+
+
 def _esegui_audio(comando):
     """afplay/say: errori ignorati, nessuna stampa (siamo in un figlio staccato)."""
     try:
@@ -576,7 +622,7 @@ def _suona_file(percorso):
     """Suona un file aiff prima della voce, nello stesso processo (lock tenuto)."""
     if not percorso:
         return
-    _esegui_audio([_eseguibile_afplay(), str(percorso)])
+    _esegui_audio(_comando_suono(percorso))
 
 
 def _percorso_lock_voce():
@@ -681,12 +727,12 @@ def suona(frase, urgente=False):
     suono = _file_suono()
     if urgente:
         for _ in range(2):
-            _esegui_audio([_eseguibile_afplay(), suono])
-            _esegui_audio([_eseguibile_afplay(), suono])
+            _esegui_audio(_comando_suono(suono))
+            _esegui_audio(_comando_suono(suono))
             _esegui_audio(_comando_voce(frase))
             time.sleep(1.0)
     else:
-        _esegui_audio([_eseguibile_afplay(), suono])
+        _esegui_audio(_comando_suono(suono))
         _esegui_audio(_comando_voce(frase))
 
 
@@ -749,37 +795,6 @@ def rimuovi_pid_parla(pid):
         _percorso_pid_parla().unlink()
     except OSError:
         pass
-
-
-def _comando_di(pid):
-    """Riga di comando del processo (ps command=), o stringa vuota."""
-    try:
-        risultato = subprocess.run(
-            ["/bin/ps", "-p", str(int(pid)), "-o", "command="],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            check=False,
-            timeout=10,
-            universal_newlines=True,
-        )
-    except (OSError, subprocess.SubprocessError, TypeError, ValueError):
-        return ""
-    righe = [riga.strip() for riga in (risultato.stdout or "").splitlines()
-             if riga.strip()]
-    return righe[0] if righe else ""
-
-
-def _e_la_voce(pid):
-    """True se il PID e' ancora il processo che pronuncia (say o il finto say)."""
-    comando = _comando_di(pid)
-    if not comando:
-        return False
-    attesi = {"say", os.path.basename(_eseguibile_say())}
-    for pezzo in comando.split():
-        if os.path.basename(pezzo) in attesi:
-            return True
-    return False
 
 
 def interrompi_parla_precedente():

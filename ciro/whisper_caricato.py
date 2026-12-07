@@ -123,6 +123,10 @@ class ServerWhisper:
             return None
 
 
+# ------------------------------------------------- piattaforma (macOS, #88)
+# Cio' che dipende dal sistema: fermare i processi per riga di comando (pkill). Linux usa
+# lo stesso comando; Windows cambiera' solo questa funzione (docs/portability.md).
+
 def ferma_vecchi():
     """Servers left by a previous Ciro (killed without cleaning up): recognised by SEGNO."""
     subprocess.run(["pkill", "-f", "whisper-server.*" + SEGNO], capture_output=True)
