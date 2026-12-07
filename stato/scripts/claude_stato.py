@@ -39,7 +39,6 @@ NOMI_UTENTE_PREDEFINITI = tuple(
 STATI_LAVORO = ("busy", "shell")
 
 # Riga di comando che tiene in ascolto una casella della posta.
-COMANDO_PS = ("/bin/ps", "-axo", "command")
 ASCOLTO_RE = re.compile(r"posta\.py\s+attendi\b[^\n]*?--casella(?:=|\s+)(\S+)")
 NOME_CASELLA_RE = re.compile(r"^[A-Za-z0-9_-]{1,120}$")
 _SENZA_PS = object()
@@ -172,6 +171,13 @@ def leggi_file_sessione(percorso):
     return dati
 
 
+# ------------------------------------------------- piattaforma (macOS, #88)
+# Cio' che dipende dal sistema: l'elenco dei processi (ps). Linux usa lo stesso
+# comando; Windows cambiera' solo questo blocco (docs/portability.md).
+
+COMANDO_PS = ("/bin/ps", "-axo", "command")
+
+
 def leggi_ps(comando=None):
     """Righe di "ps -axo command"; None se il comando non risponde."""
     comando = list(comando or COMANDO_PS)
@@ -190,6 +196,8 @@ def leggi_ps(comando=None):
     if risultato.returncode != 0:
         return None
     return (risultato.stdout or "").splitlines()
+
+# ------------------------------------------------- fine piattaforma
 
 
 def caselle_in_ascolto(righe):
