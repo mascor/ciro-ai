@@ -6,7 +6,7 @@ Legge SOLO i file locali di Claude Code (~/.claude/sessions e ~/.claude/projects
 e mostra quali sessioni lavorano, quali sono ferme e quali aspettano una risposta.
 Non usa nessun modello di linguaggio e non fa chiamate di rete.
 L'unica scrittura consentita e' ~/.claude-stato/stato.json (modalita' --notify).
-Gli avvisi usano posta.py della skill posta-sessioni: notifica macOS, suono e voce.
+Gli avvisi usano posta.py (posta/scripts): notifica macOS, suono e voce.
 """
 
 import argparse
@@ -728,9 +728,11 @@ def render_tabella(sessioni, colore=False):
 # --------------------------------------------------------------------------
 
 POSTA_INSTALLATA = os.path.expanduser("~/.posta-agenti/bin/posta.py")
+# in this repository posta.py sits in posta/scripts (it was "posta-sessioni", a folder that no
+# longer exists: only the installed copy was ever found; seen in CI, #89)
 POSTA_ACCANTO = os.path.normpath(os.path.join(
     os.path.dirname(os.path.abspath(__file__)),
-    "..", "..", "posta-sessioni", "scripts", "posta.py"))
+    "..", "..", "posta", "scripts", "posta.py"))
 
 _posta_caricato = None
 
