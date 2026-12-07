@@ -30,6 +30,7 @@ for relativo in _MODELLI:
 
 (_FINTA / ".config/faccia").mkdir(parents=True, exist_ok=True)
 os.environ["HOME"] = str(_FINTA)
+os.environ["USERPROFILE"] = str(_FINTA)   # Path.home() on Windows (#91)
 # the paths that can also come from the environment: inside the temporary home too
 os.environ["FACCIA_IMPOSTAZIONI"] = str(_FINTA / ".config/faccia/impostazioni.json")
 os.environ["FACCIA_CONTESTO"] = str(_FINTA / ".config/faccia/contesto.json")

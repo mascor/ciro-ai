@@ -3,12 +3,11 @@
 
 One JSON file per question in <root>/domande/<ID>.json, where <root> is
 POSTA_RADICE or ~/.posta-agenti. Every change happens under a per-record
-lock (fcntl) and is written atomically. Standard library only, Python 3.9.
+lock (fcntl; msvcrt on Windows) and is written atomically. Standard library only, Python 3.9.
 """
 
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 import re
@@ -17,6 +16,12 @@ import time
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
+
+try:
+    import fcntl
+except ImportError:   # Windows (#91)
+    fcntl = None
+    import msvcrt
 
 STATI = (
     "ricevuta",
@@ -89,16 +94,42 @@ def _ora(istante: float) -> str:
     return datetime.fromtimestamp(istante).astimezone().isoformat(timespec="seconds")
 
 
+
+# Blocco esclusivo di un file (#91): flock su macOS e Linux, msvcrt su Windows.
+def _blocca_file(fd, senza_attesa=False):
+    if fcntl is not None:
+        fcntl.flock(fd, fcntl.LOCK_EX | (fcntl.LOCK_NB if senza_attesa else 0))
+        return
+    os.lseek(fd, 0, os.SEEK_SET)
+    if senza_attesa:
+        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        return
+    while True:   # LK_LOCK rinuncia dopo 10 s: si continua ad aspettare, come flock
+        try:
+            msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+            return
+        except OSError:
+            time.sleep(0.05)
+
+
+def _sblocca_file(fd):
+    if fcntl is not None:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        return
+    os.lseek(fd, 0, os.SEEK_SET)
+    msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+
+
 @contextmanager
 def _bloccata(identificativo: str):
     serratura = cartella() / (_valida_id(identificativo) + ".lock")
     fd = os.open(str(serratura), os.O_CREAT | os.O_RDWR, 0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        _blocca_file(fd)
         yield
     finally:
         try:
-            fcntl.flock(fd, fcntl.LOCK_UN)
+            _sblocca_file(fd)
         finally:
             os.close(fd)
 

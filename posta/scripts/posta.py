@@ -14,7 +14,6 @@ La radice si puo' cambiare con la variabile d'ambiente POSTA_RADICE.
 
 import argparse
 import errno
-import fcntl
 import json
 import os
 import re
@@ -27,6 +26,12 @@ import time
 import unicodedata
 from datetime import datetime
 from pathlib import Path
+
+try:
+    import fcntl
+except ImportError:   # Windows (#91)
+    fcntl = None
+    import msvcrt
 
 RADICE_PREDEFINITA = Path.home() / ".posta-agenti"
 
@@ -197,6 +202,32 @@ def _una_riga(testo):
     return " ".join(str(testo).replace("\r", "\n").split("\n")).strip()
 
 
+
+# Blocco esclusivo di un file (#91): flock su macOS e Linux, msvcrt su Windows.
+def _blocca_file(fd, senza_attesa=False):
+    if fcntl is not None:
+        fcntl.flock(fd, fcntl.LOCK_EX | (fcntl.LOCK_NB if senza_attesa else 0))
+        return
+    os.lseek(fd, 0, os.SEEK_SET)
+    if senza_attesa:
+        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        return
+    while True:   # LK_LOCK rinuncia dopo 10 s: si continua ad aspettare, come flock
+        try:
+            msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+            return
+        except OSError:
+            time.sleep(0.05)
+
+
+def _sblocca_file(fd):
+    if fcntl is not None:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        return
+    os.lseek(fd, 0, os.SEEK_SET)
+    msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+
+
 def scrivi_atomico(destinazione, contenuto, modo=0o600):
     """Scrive su un temporaneo nascosto nella stessa cartella e poi os.replace."""
     destinazione = Path(destinazione)
@@ -272,13 +303,13 @@ def scrivi_registro(evento, casella="-", identificativo="-", dettagli=None):
         fd = os.open(str(percorso), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         ruotato = False
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX)
+            _blocca_file(fd)
             try:
                 ruotato = _ruota_registro(fd, percorso)
                 if not ruotato:
                     os.write(fd, dati)
             finally:
-                fcntl.flock(fd, fcntl.LOCK_UN)
+                _sblocca_file(fd)
         finally:
             os.close(fd)
         if not ruotato:
@@ -696,10 +727,10 @@ def _prendi_lock_voce(attesa=None):
     scadenza = time.monotonic() + attesa
     while True:
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            _blocca_file(fd, senza_attesa=True)
             return fd, None
         except OSError as errore:
-            if errore.errno not in (errno.EACCES, errno.EAGAIN):
+            if errore.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
                 os.close(fd)
                 return None, "lock non ottenibile (%s)" % errore
         if time.monotonic() >= scadenza:
@@ -710,7 +741,7 @@ def _prendi_lock_voce(attesa=None):
 
 def _rilascia_lock_voce(fd):
     try:
-        fcntl.flock(fd, fcntl.LOCK_UN)
+        _sblocca_file(fd)
     except OSError:
         pass
     try:
