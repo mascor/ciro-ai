@@ -87,7 +87,16 @@ sessions always fit on screen: with many of them the summaries get shorter and t
 - **Credentials**: when a session asks for a secret, a protected field appears on the page.
   The value goes only to the macOS Keychain (`ciro-<project>-<name>`), never to logs, mail,
   Ciro's memory or command-line arguments. The session receives just the Keychain entry name.
-- **Summaries** every 30 minutes, only when something happened (sessions restarted,
+- **Few spoken alerts**: red appointments and questions that keep someone blocked are spoken
+  at once. The other questions are announced together, once an hour, and never twice; on the
+  page they appear immediately. `"avvisi_ogni"` in `~/.config/faccia/impostazioni.json` is the
+  number of minutes (default 60; 0 = every question as soon as it arrives).
+- **Who is blocked comes first**: a session that writes a line `Aspetta: <who>` (or
+  `Waiting: <who>`) with its question puts it on top of the list, with the name, and Ciro
+  speaks it at once. `Aspetta: nessuno` ("nobody") is an ordinary question. Suggested rule for
+  your `CLAUDE.md`: before every question write the context, what each answer changes, and
+  `Aspetta:` with the client or colleague who is blocked, or "nessuno".
+- **Summaries** every 30 minutes (never more often than the grouped questions), only when something happened (sessions restarted,
   questions solved, rules used, questions waiting for more than 30 minutes). Change it by
   voice: "riepilogo ogni ora" ("summary every hour"), "niente riepiloghi" ("no summaries").
 

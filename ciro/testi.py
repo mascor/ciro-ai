@@ -70,6 +70,10 @@ EN = {
     "Mandato a %s: %s, %s.": "Sent to %s: %s, %s.",
     "Mandato a %s.": "Sent to %s.",
     "Mandato a %s: %s.": "Sent to %s: %s.",
+    "Urgente, aspetta %s. %s": "Urgent, %s is waiting. %s",
+    "%d domande ti aspettano: %s. Per sentirne una, di' «domanda» e il numero.":
+        "%d questions are waiting for you: %s. To hear one, say «question» and its number.",
+    " e altre %d": " and %d more",
     "Riattivo gli avvisi?": "Shall I resume the alerts?",
     "Avvisi riattivati.": "Alerts resumed.",
     "Va bene, resto in silenzio. Quando vuoi, di' «riattiva gli avvisi».":

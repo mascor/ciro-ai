@@ -164,10 +164,10 @@ class TestSpiega(BaseCiro):
         self.assertEqual(self.c.chiedi("sì")["risposta"], "Avvisi riattivati.")
 
     def test_materiale_di_una_domanda_strutturata(self):
-        identificativo = self.chiedi()
+        identificativo = self.chiedi(testo="Il cliente apre lunedì.")
         self.giro()
         testo = server.materiale_domanda(identificativo)
-        for pezzo in ("Quale schema uso", "B) uno spazio per cliente", "consiglia: A", "la creazione degli spazi"):
+        for pezzo in ("Il cliente apre lunedì.", "Quale schema uso", "B) uno spazio per cliente", "consiglia: A", "la creazione degli spazi"):
             self.assertIn(pezzo, testo)
 
 

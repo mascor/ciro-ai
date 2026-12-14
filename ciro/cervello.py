@@ -512,6 +512,9 @@ def _norma(testo):
 # Impostazioni cambiate a voce («riepilogo ogni ora», «niente riepiloghi»)
 IMPOSTAZIONI = Path(os.environ.get("FACCIA_IMPOSTAZIONI") or (Path.home() / ".config/faccia/impostazioni.json"))
 IMPOSTAZIONI_PREDEFINITE = {"riepilogo": 30,          # minuti; 0 = spento
+                            # minuti tra un annuncio e l'altro delle domande non urgenti, dette
+                            # insieme (#118); 0 = ogni domanda appena arriva
+                            "avvisi_ogni": 60,
                             "pausa_progetti": False,  # niente annunci delle sessioni...
                             "solo_progetti": [],      # ...tranne questi
                             # Google Chat: i messaggi diretti vanno al modello per l'urgenza
@@ -792,6 +795,13 @@ class Cervello:
             self.domanda_corrente = scheda["id"]
             self.annunciate[scheda["id"]] = time.time()
             self.ultimo_detto = {"tipo": "domanda", "id": scheda["id"], "ora": time.time()}
+        self._salva()
+
+    def aggiungi_domanda(self, scheda):
+        """Una domanda strutturata che Ciro non ha detto (la dira' insieme alle altre, #118):
+        si puo' rispondere con il numero o dal pannello, ma un «sì» da solo non va a lei."""
+        with self._lock:
+            self.domande_in_attesa.setdefault(scheda["id"], scheda)
         self._salva()
 
     def annota_automatica(self, scheda, frase):

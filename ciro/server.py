@@ -37,6 +37,8 @@ sys.path.insert(0, str(modulo_cervello.POSTA_SCRIPT.parent))
 import coordinatore  # noqa: E402
 import piattaforma  # noqa: E402
 import domande  # noqa: E402
+sys.path.insert(0, str(modulo_cervello.STATO_SCRIPT.parent))
+from claude_stato import estrai_fermo  # noqa: E402
 import posta as modulo_posta  # noqa: E402
 
 CARTELLA = Path(__file__).resolve().parent
@@ -905,7 +907,7 @@ def attese(sessioni=None):
             testo = "; ".join((sessione.get("attese_per_utente") or [])[:1]).strip()
         elenco.append({"progetto": sessione.get("progetto"), "tipo": "domanda", "a_voce": a_voce,
                        "testo": (testo or "aspetta una tua risposta")[:280],
-                       "session_id": sessione.get("session_id"),
+                       "session_id": sessione.get("session_id"), "fermo": sessione.get("fermo") or "",
                        "secondi": int(sessione.get("da_secondi") or 0)})
     try:
         schede = domande.elenca()
@@ -919,6 +921,7 @@ def attese(sessioni=None):
         elenco.append({"progetto": scheda.get("progetto"), "sessione": scheda.get("sessione"), "tipo": "decisione",
                        "testo": (scheda.get("domanda") or "")[:280],
                        "secondi": int(adesso_s - dal), "domanda_id": scheda.get("id"),
+                       "canale": scheda.get("canale"), "fermo": fermo_scheda(scheda),
                        "opzioni": modulo_cervello.opzioni_per_voce(scheda),
                        "operazione": scheda.get("operazione"),
                        "nome_credenziale": nome_credenziale(scheda),
@@ -952,6 +955,7 @@ def attese(sessioni=None):
         if progetto not in mossa and secondi > SENZA_SESSIONE_MAX:
             continue  # vecchio e la sessione non e' aperta: non lo dico e non lo mostro
         elenco.append({"progetto": messaggio.get("da"), "tipo": tipo,
+                       "fermo": estrai_fermo(modulo_cervello._inizio_testo(messaggio)),
                        "testo": (messaggio.get("oggetto") or "")[:280], "secondi": secondi,
                        # il corpo porta la domanda completa con le opzioni A/B/C
                        "dettaglio": modulo_cervello._inizio_testo(messaggio)[:3000]})
@@ -974,8 +978,9 @@ def attese(sessioni=None):
                        "account": account, "mittente": t("Lettura non riuscita"),
                        "testo": t("Non riesco a leggere i messaggi non letti: ricarica la scheda di Google Chat."),
                        "urgente": False, "a_voce": False, "secondi": secondi})
-    # prima chi aspetta da piu' tempo; i messaggi di Chat non urgenti in fondo
-    elenco.sort(key=lambda v: (v.get("tipo") == "chat" and not v.get("urgente"), -v["secondi"]))
+    # prima le domande che tengono fermo un cliente o un collega (#119), poi chi aspetta da
+    # piu' tempo; i messaggi di Chat non urgenti in fondo
+    elenco.sort(key=lambda v: (not v.get("fermo"), v.get("tipo") == "chat" and not v.get("urgente"), -v["secondi"]))
     # gli appuntamenti rossi in cima, il piu' vicino per primo (non si possono spostare)
     elenco = sorted(voci_calendario(adesso_s), key=lambda v: v.get("inizio") or float("inf")) + elenco
     elenco = togli_nascoste(elenco)
@@ -983,6 +988,11 @@ def attese(sessioni=None):
     for voce in elenco:
         voce["chiave"] = chiave_numero(voce)   # per la × del pannello
     return elenco[:40]   # il pannello scorre (19/11/2026): prima 10, e i messaggi di Chat sparivano
+
+
+def fermo_scheda(scheda):
+    """Chi e' fermo, dalla riga «Aspetta: …» del testo di una domanda strutturata."""
+    return estrai_fermo("%s\n%s" % (scheda.get("bloccato") or "", scheda.get("contesto") or ""))
 
 
 def chiave_numero(voce):
@@ -1077,7 +1087,7 @@ def materiale_domanda(chiave):
         scheda = domande.leggi(voce["domanda_id"])
     except Exception:  # noqa: BLE001
         return voce.get("dettaglio") or ""
-    righe = [scheda.get("oggetto"), scheda.get("testo"), scheda.get("domanda")]
+    righe = [scheda.get("oggetto"), scheda.get("contesto"), scheda.get("domanda")]
     righe += ["%s) %s" % (lettera, testo) for lettera, testo in (scheda.get("opzioni") or {}).items()]
     if scheda.get("raccomanda"):
         righe.append("La sessione consiglia: %s" % scheda["raccomanda"])
@@ -1208,6 +1218,11 @@ def _senza_doppio_punto(frase):
     return re.sub(r"([?!])\.(?=\s|$)", r"\1", frase)
 
 
+def _con_fermo(frase, fermo):
+    """«Urgente, aspetta Rossi. Domanda tre, da alpha: …» (#119)"""
+    return t("Urgente, aspetta %s. %s") % (breve(_testo_parlabile(fermo), 6), frase) if fermo else frase
+
+
 def _frase_avviso(voce):
     return _senza_doppio_punto(_frase_avviso_grezza(voce))
 
@@ -1315,6 +1330,109 @@ def giro_chat(adesso=None):
             registra("chat-avviso", chat_id=voce["chat_id"].split("|")[0] + "|…", promemoria=ultima is not None)
 
 
+# #118: a voce subito solo cio' che tiene fermo qualcuno; le altre domande insieme, una volta
+# ogni ora. La stessa domanda non si dice due volte: gli annunci fatti stanno su file, cosi'
+# un riavvio o una voce che sparisce e torna non la ripetono.
+RIPETUTA = 15 * 60       # stessa domanda, sessione ripartita e rifermata entro questo tempo: gia' detta
+MEMORIA_ANNUNCI = 24 * 3600
+NOMINATE = 6             # oltre, «e altre N»
+
+
+def avvisi_ogni():
+    """Minuti tra un annuncio e l'altro delle domande non urgenti; 0 = subito, una per una."""
+    try:
+        return max(0, int(modulo_cervello.leggi_impostazioni().get("avvisi_ogni") or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _file_annunci():
+    return Path(modulo_cervello.CONTESTO).with_name("annunci.json")
+
+
+def leggi_annunci():
+    try:
+        dati = json.loads(_file_annunci().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        dati = {}
+    dati = dati if isinstance(dati, dict) else {}
+    return {"ultimo": float(dati.get("ultimo") or 0), "detti": dict(dati.get("detti") or {})}
+
+
+def scrivi_annunci(dati, adesso):
+    dati["detti"] = {k: t_ for k, t_ in dati["detti"].items() if adesso - t_ < MEMORIA_ANNUNCI}
+    try:
+        _file_annunci().write_text(json.dumps(dati, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def segna_annunciate(chiavi, adesso=None):
+    adesso = time.time() if adesso is None else adesso
+    dati = leggi_annunci()
+    dati["detti"].update({chiave: adesso for chiave in chiavi})
+    scrivi_annunci(dati, adesso)
+
+
+def gia_annunciata(voce, detti, adesso):
+    detta = detti.get(chiave_numero(voce))
+    if detta is None:
+        return False
+    # la stessa frase chiesta di nuovo piu' tardi («Procedo?») e' una domanda nuova
+    return detta >= adesso - (voce.get("secondi") or 0) or adesso - detta < RIPETUTA
+
+
+def giro_gruppo(voci, adesso=None):
+    """Una volta ogni ora mette in coda le domande mai dette, tutte insieme."""
+    adesso = time.time() if adesso is None else adesso
+    ogni = avvisi_ogni()
+    if not ogni or _cervello.silenzio():
+        return
+    dati = leggi_annunci()
+    if dati["ultimo"] and 0 <= adesso - dati["ultimo"] < ogni * 60:
+        return
+    primo, dati["ultimo"] = not dati["ultimo"], adesso
+    nuove = [] if primo else [v for v in voci if v.get("tipo") not in ("chat", "calendario")
+                              and v.get("a_voce") is not False and not in_pausa(v.get("progetto"))
+                              and not gia_annunciata(v, dati["detti"], adesso)]
+    dati["detti"].update({chiave_numero(v): adesso for v in nuove})
+    scrivi_annunci(dati, adesso)
+    if not nuove:
+        return
+    chiavi = [chiave_numero(v) for v in nuove]
+    with _coda_lock:   # la pagina dormiva: un annuncio solo, con tutte
+        for vecchia in [m for m in _coda if m.get("da") == "raggruppate"]:
+            chiavi = vecchia["chiavi"] + [c for c in chiavi if c not in vecchia["chiavi"]]
+            _coda.remove(vecchia)
+        _coda.append({"testo": "", "da": "raggruppate", "chiavi": chiavi, "quando": adesso})
+    registra("avviso-orario", domande=len(chiavi))
+
+
+def frase_gruppo(chiavi, voci):
+    """Il messaggio da dire adesso con le domande ancora aperte (None se non ce ne sono piu')."""
+    aperte = [v for v in voci if v.get("chiave") in chiavi]
+    if not aperte:
+        return None
+    if len(aperte) == 1:   # una sola: si dice intera, e si puo' rispondere subito
+        voce = aperte[0]
+        messaggio = {"da": "raggruppate", "numero": voce.get("numero"), "progetto": voce.get("progetto"),
+                     "quando": time.time()}
+        if voce.get("domanda_id"):
+            return _messaggio_domanda(domande.leggi(voce["domanda_id"]))
+        frase = _frase_avviso(voce)
+        _cervello.numeri.numero(voce["chiave"], frase=frase, detta=True)
+        frase = con_numero(frase, voce.get("numero"))
+        _cervello.annota_avviso(voce.get("progetto"), frase, domanda=voce.get("tipo") in ("domanda", "decisione"))
+        return dict(messaggio, testo=frase)
+    elenco = "; ".join("%s %s, %s" % (t("la"), numeri_parlati.parola(v["numero"], lingua()),
+                                      v.get("progetto") or t("una sessione")) for v in aperte[:NOMINATE])
+    if len(aperte) > NOMINATE:
+        elenco += t(" e altre %d") % (len(aperte) - NOMINATE)
+    frase = t("%d domande ti aspettano: %s. Per sentirne una, di' «domanda» e il numero.") % (len(aperte), elenco)
+    _cervello.annota_avviso(None, frase, domanda=False)   # un «sì» adesso non va a nessuna
+    return {"testo": frase, "da": "raggruppate", "quando": time.time()}
+
+
 def giro_avvisi():
     """Un giro: dice le domande nuove delle sessioni e della posta."""
     global _visti
@@ -1323,6 +1441,7 @@ def giro_avvisi():
     controlla_silenzio({v.get("chiave") for v in voci})
     if _visti is None:
         _visti = set(chiavi)  # all'avvio: quelle gia' presenti le dice se glielo chiedi
+    adesso, detti = time.time(), leggi_annunci()["detti"]
     for chiave, voce in chiavi.items():
         if chiave in _visti or voce.get("domanda_id"):
             continue  # le domande strutturate le annuncia sorveglia_domande
@@ -1331,13 +1450,19 @@ def giro_avvisi():
         progetto = voce.get("progetto")
         if in_pausa(progetto):
             _in_pausa.append(progetto)
+            segna_annunciate([chiave_numero(voce)])   # la nomina la frase di ripresa
+            continue
+        if avvisi_ogni() and not voce.get("fermo"):
+            continue  # la dice giro_gruppo, insieme alle altre
+        if gia_annunciata(voce, detti, adesso):
             continue
         if time.time() - _ultimo_avviso.get(progetto, 0) < 90:
             continue  # stessa sessione appena annunciata (sessione e posta insieme)
         _ultimo_avviso[progetto] = time.time()
         frase = _frase_avviso(voce)
         _cervello.numeri.numero(chiave_numero(voce), frase=frase, detta=True)
-        frase = con_numero(frase, voce.get("numero"))
+        frase = _con_fermo(con_numero(frase, voce.get("numero")), voce.get("fermo"))
+        segna_annunciate([chiave_numero(voce)])
         with _coda_lock:
             if len(_coda) < 10:
                 _coda.append({"testo": frase, "da": "avvisi", "chiave": chiave, "numero": voce.get("numero"),
@@ -1346,6 +1471,7 @@ def giro_avvisi():
                                 domanda=voce.get("tipo") in ("domanda", "decisione"))
         registra("avviso", testo=frase)
     _visti = set(chiavi)
+    giro_gruppo(voci)
     giro_chat()
     giro_calendario_voce(voci)
 
@@ -1370,6 +1496,16 @@ def filtra_coda(voci, attuali=None, adesso=None):
     adesso = time.time() if adesso is None else adesso
     tenute = []
     for voce in voci:
+        if voce.get("da") == "raggruppate" and voce.get("chiavi"):
+            try:   # la frase si scrive ora: con le domande ancora aperte, anche dopo ore di sonno
+                messaggio = frase_gruppo(voce["chiavi"], attese())
+            except Exception as errore:  # noqa: BLE001
+                registra("errore-avvisi", errore=repr(errore)[:300])
+                messaggio = None
+            if messaggio:
+                tenute.append(messaggio)
+                registra("avviso", testo=messaggio["testo"])
+            continue
         if voce.get("domanda_id") and voce.get("tipo") == "domanda":
             try:
                 aperta = domande.leggi(voce["domanda_id"]).get("stato") == "in-attesa"
@@ -1509,16 +1645,29 @@ def _metti_in_attesa(scheda):
         return  # nel frattempo e' cambiata (annullata dalla sessione)
     if in_pausa(scheda.get("progetto")):
         _in_pausa.append(scheda.get("progetto"))
+        segna_annunciate([scheda["id"]])
         registra("domanda-in-pausa", domanda_id=scheda["id"])
         return  # resta nel pannello, la dira' il riassunto alla ripresa
+    # un hook tiene ferma la sessione e aspetta un minuto: si dice subito come le urgenti
+    if avvisi_ogni() and scheda.get("canale") != "hook" and not fermo_scheda(scheda):
+        _cervello.aggiungi_domanda(scheda)
+        registra("domanda-raggruppata", domanda_id=scheda["id"])
+        return  # nel pannello subito, a voce con giro_gruppo
+    segna_annunciate([scheda["id"]])
+    messaggio = _messaggio_domanda(scheda)
+    _in_coda(messaggio)
+    registra("domanda", domanda_id=scheda["id"], testo=messaggio["testo"])
+
+
+def _messaggio_domanda(scheda):
+    """La domanda strutturata da dire, gia' annotata: le risposte brevi vanno a lei."""
     numero = _cervello.numeri.numero(scheda["id"], progetto=scheda.get("progetto"), domanda_id=scheda["id"],
                                      frase=frase_domanda(scheda), detta=True)
-    frase = con_numero(frase_domanda(scheda), numero)
-    _in_coda({"testo": frase, "da": "domande", "tipo": "domanda", "progetto": scheda.get("progetto"), "numero": numero,
-              "domanda_id": scheda["id"], "opzioni": modulo_cervello.opzioni_per_voce(scheda),
-              "operazione": scheda.get("operazione"), "nome_credenziale": nome_credenziale(scheda)})
+    frase = _con_fermo(con_numero(frase_domanda(scheda), numero), fermo_scheda(scheda))
     _cervello.annota_domanda(scheda, frase)
-    registra("domanda", domanda_id=scheda["id"], testo=frase)
+    return {"testo": frase, "da": "domande", "tipo": "domanda", "progetto": scheda.get("progetto"), "numero": numero,
+            "domanda_id": scheda["id"], "opzioni": modulo_cervello.opzioni_per_voce(scheda),
+            "operazione": scheda.get("operazione"), "nome_credenziale": nome_credenziale(scheda)}
 
 
 def _consegna_automatica(scheda, esito):
@@ -1906,6 +2055,8 @@ def riepilogo_se_serve(adesso=None):
     """La frase del riepilogo, se e' ora e ci sono novita' (e la mette in coda)."""
     adesso = time.time() if adesso is None else adesso
     minuti = int(modulo_cervello.leggi_impostazioni().get("riepilogo") or 0)
+    if minuti > 0:
+        minuti = max(minuti, avvisi_ogni())   # #118: mai piu' spesso delle domande
     if minuti <= 0 or stato_pausa()["attiva"] or adesso - _riepilogo["ultimo"] < minuti * 60:
         return None
     _riepilogo["ultimo"] = adesso
@@ -1925,7 +2076,8 @@ def riepilogo_se_serve(adesso=None):
             else:
                 continue
             _riepilogo["riportate"].add(chiave)
-        if scheda.get("stato") == "in-attesa" and scheda.get("id") not in _riepilogo["sollecitate"]:
+        if not avvisi_ogni() and scheda.get("stato") == "in-attesa" \
+                and scheda.get("id") not in _riepilogo["sollecitate"]:   # raggruppate: gia' dette da giro_gruppo
             dal = float((scheda.get("storia") or [{}])[-1].get("t") or adesso)
             if adesso - dal > SOLLECITO_SECONDI:
                 ferme.append(scheda.get("progetto"))
@@ -2225,7 +2377,7 @@ def quadro():
     schede = schede_sessioni(sessioni, gruppi=gruppi)
     return {"attese": completa_attese(attese(sessioni), schede), "sessioni": schede, "gruppi": elenco_gruppi(gruppi, schede),
             "dialogo": dialogo_recente(list(_cervello.storico)),
-            "pausa": stato_pausa(), "silenzio": bool(_cervello.silenzio()), "collaudo": _collaudo.fase, "guida": _collaudo.stato_guida(),
+            "pausa": stato_pausa(), "silenzio": bool(_cervello.silenzio()), "avvisi_ogni": avvisi_ogni(), "collaudo": _collaudo.fase, "guida": _collaudo.stato_guida(),
             "calibrato": bool(modulo_cervello.leggi_impostazioni().get(modulo_cervello.chiave_lingua("calibrato"))),
             "lingua": lingua(),
             "microfono": {"soglia": modulo_cervello.leggi_impostazioni().get("soglia_microfono"),
