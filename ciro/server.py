@@ -78,6 +78,7 @@ _cervello.ignora_chat = lambda chiave: _chat.ignora(chiave)
 _cervello.conferma_calendario = lambda chiave: conferma_calendario(chiave)
 _cervello.nascondi = lambda chiave: nascondi(chiave)
 _cervello.riassunto_perso = lambda dal: frase_perso(dal)
+_cervello.materiale = lambda chiave: materiale_domanda(chiave)
 _cervello_lock = threading.Lock()
 _kokoro = None
 _kokoro_lock = threading.Lock()
@@ -840,8 +841,8 @@ def giro_calendario_voce(voci, adesso=None):
     aperti = {v["calendario_id"] for v in eventi}
     for chiave in [k for k in _promemoria_calendario if k not in aperti]:
         del _promemoria_calendario[chiave]
-    if in_pausa("calendario"):
-        return
+    if in_pausa("calendario") or _cervello.silenzio():
+        return   # in silenzio (#117) il promemoria parte al primo giro dopo la ripresa
     for voce in eventi:
         chiave = voce["calendario_id"]
         if voce["inizio"] - adesso > AVVISO_CALENDARIO:
@@ -904,6 +905,7 @@ def attese(sessioni=None):
             testo = "; ".join((sessione.get("attese_per_utente") or [])[:1]).strip()
         elenco.append({"progetto": sessione.get("progetto"), "tipo": "domanda", "a_voce": a_voce,
                        "testo": (testo or "aspetta una tua risposta")[:280],
+                       "session_id": sessione.get("session_id"),
                        "secondi": int(sessione.get("da_secondi") or 0)})
     try:
         schede = domande.elenca()
@@ -1059,6 +1061,42 @@ def numera(elenco):
                                        progetto=voce.get("progetto"), domanda_id=voce.get("domanda_id"),
                                        testo=(voce.get("testo") or "")[:280] or None)
     numeri.allinea({chiave_numero(v) for v in elenco})
+
+
+def materiale_domanda(chiave):
+    """Il testo intero da cui nasce una domanda, per «3 spiega» (#116): l'ultimo messaggio della
+    sessione, la domanda strutturata con contesto e opzioni, o il corpo del messaggio di posta."""
+    voce = next((v for v in attese() if v.get("chiave") == chiave), None)
+    if voce is None:
+        return ""
+    if voce.get("session_id"):
+        return modulo_cervello.messaggio_sessione(voce["session_id"])
+    if not voce.get("domanda_id"):
+        return voce.get("dettaglio") or ""
+    try:
+        scheda = domande.leggi(voce["domanda_id"])
+    except Exception:  # noqa: BLE001
+        return voce.get("dettaglio") or ""
+    righe = [scheda.get("oggetto"), scheda.get("testo"), scheda.get("domanda")]
+    righe += ["%s) %s" % (lettera, testo) for lettera, testo in (scheda.get("opzioni") or {}).items()]
+    if scheda.get("raccomanda"):
+        righe.append("La sessione consiglia: %s" % scheda["raccomanda"])
+    if scheda.get("bloccato"):
+        righe.append("Fermo finche' non arriva la risposta: %s" % scheda["bloccato"])
+    return "\n".join(str(r) for r in righe if r)
+
+
+PASSANO_IN_SILENZIO = ("silenzio", "collaudo")   # «Riattivo gli avvisi?» e la calibrazione
+
+
+def controlla_silenzio(chiavi):
+    """La domanda spiegata si e' chiusa senza passare da Ciro (risposta nel terminale): lui
+    chiede una volta sola se riattivare gli avvisi, per non restare zitto per sempre (#117)."""
+    stato = _cervello.silenzio()
+    if not stato or stato.get("chiesto") or stato.get("chiave") in chiavi \
+            or time.time() - float(stato.get("dal") or 0) < 20:
+        return
+    _in_coda({"testo": _cervello.chiedi_riattiva(), "da": "silenzio"})
 
 
 def segna_viste(numeri):
@@ -1249,7 +1287,7 @@ def giro_chat(adesso=None):
     aperte = {v["chat_id"] for v in voci}
     for chiave in [k for k in _promemoria_chat if k not in aperte]:
         del _promemoria_chat[chiave]
-    if in_pausa("chat"):
+    if in_pausa("chat") or _cervello.silenzio():
         return
     for voce in voci:
         if not (voce.get("urgente") and voce.get("risposta")):
@@ -1282,6 +1320,7 @@ def giro_avvisi():
     global _visti
     voci = attese()
     chiavi = {_chiave(v): v for v in voci}
+    controlla_silenzio({v.get("chiave") for v in voci})
     if _visti is None:
         _visti = set(chiavi)  # all'avvio: quelle gia' presenti le dice se glielo chiedi
     for chiave, voce in chiavi.items():
@@ -2186,7 +2225,7 @@ def quadro():
     schede = schede_sessioni(sessioni, gruppi=gruppi)
     return {"attese": completa_attese(attese(sessioni), schede), "sessioni": schede, "gruppi": elenco_gruppi(gruppi, schede),
             "dialogo": dialogo_recente(list(_cervello.storico)),
-            "pausa": stato_pausa(), "collaudo": _collaudo.fase, "guida": _collaudo.stato_guida(),
+            "pausa": stato_pausa(), "silenzio": bool(_cervello.silenzio()), "collaudo": _collaudo.fase, "guida": _collaudo.stato_guida(),
             "calibrato": bool(modulo_cervello.leggi_impostazioni().get(modulo_cervello.chiave_lingua("calibrato"))),
             "lingua": lingua(),
             "microfono": {"soglia": modulo_cervello.leggi_impostazioni().get("soglia_microfono"),
@@ -2251,8 +2290,10 @@ class Gestore(BaseHTTPRequestHandler):
             if muto():  # zitto: i messaggi restano in coda per dopo
                 self._invia(200, json.dumps({"messaggi": [], "muto": True}))
                 return
+            zitto = _cervello.silenzio()   # #117: gli avvisi aspettano in coda
             with _coda_lock:
-                messaggi, _coda[:] = list(_coda), []
+                messaggi = [m for m in _coda if not zitto or m.get("da") in PASSANO_IN_SILENZIO]
+                _coda[:] = [m for m in _coda if m not in messaggi]
             messaggi = filtra_coda(messaggi)
             self._invia(200, json.dumps({"messaggi": messaggi, "muto": False}))
         elif percorso == "/api/versione":
@@ -2400,6 +2441,9 @@ class Gestore(BaseHTTPRequestHandler):
             elif percorso == "/api/nascondi":
                 voce = nascondi(str(json.loads(corpo or b"{}").get("chiave") or ""))
                 self._invia(200, json.dumps({"nascosta": voce is not None}))
+            elif percorso == "/api/silenzio":   # il pulsante «Riattiva gli avvisi»
+                _cervello.imposta_silenzio(None)
+                self._invia(200, json.dumps({"silenzio": False}))
             elif percorso == "/api/pausa":
                 dato = json.loads(corpo or b"{}")
                 self._invia(200, json.dumps(imposta_pausa(dato.get("attiva"), dato.get("solo"))))
