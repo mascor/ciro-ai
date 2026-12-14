@@ -63,6 +63,22 @@ class TestSpiega(BaseCiro):
         self.assertIn("B) aspetto domani", self.modello[0])
         self.assertNotIn("sk-abcdefghijklmnop1234", self.modello[0])
 
+    def test_segreto_nella_domanda(self):                            # issue 130
+        self.aspetta("ironworks", "Uso sk-abcdefghijklmnop1234?", "Pronto. Uso sk-abcdefghijklmnop1234?")
+        self.c.chiedi("1 spiega")
+        self.assertNotIn("sk-abcdefghijklmnop1234", self.modello[0])
+        self.assertIn("Uso [...]?", self.modello[0])
+
+    def test_segreto_mai_al_modello_ne_alla_voce(self):              # issue 130
+        dati, vera = [], modulo_cervello._deepseek_diretto
+        modulo_cervello._deepseek_diretto = lambda prompt, timeout, gettoni: dati.append(prompt) or "ok"
+        try:
+            self.prima("Domande aperte: 1. ironworks: uso sk-abcdefghijklmnop1234?", 5)
+        finally:
+            modulo_cervello._deepseek_diretto = vera
+        self.assertEqual(dati, ["Domande aperte: 1. ironworks: uso [...]?"])
+        self.assertNotIn("abcdefghijklmnop", server._testo_parlabile("Uso la chiave sk-abcdefghijklmnop1234?"))
+
     def test_poi_basta_la_lettera(self):
         self.aspetta("ironworks")
         self.aspetta("contoso")
@@ -161,6 +177,7 @@ class TestSpiega(BaseCiro):
         server.controlla_silenzio(set())
         server.controlla_silenzio(set())             # asked once
         self.assertEqual([m["testo"] for m in self.coda()], ["Riattivo gli avvisi?"])
+        server.voce_cominciata(self.coda()[0]["numero"])   # the page has started to say it (#129)
         self.assertEqual(self.c.chiedi("sì")["risposta"], "Avvisi riattivati.")
 
     def test_materiale_di_una_domanda_strutturata(self):

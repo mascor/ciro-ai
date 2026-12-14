@@ -176,6 +176,7 @@ EN = {
     "La %s, di %s, è già chiusa. %s": "Number %s, from %s, is already closed. %s",
     "Di' «domanda» e il numero, poi ripeti la risposta.": "Say \"question\" and the number, then repeat your answer.",
     "Ripeti la risposta.": "Say your answer again.",
+    "È passato troppo tempo: non ho mandato niente.": "Too much time has passed: I have not sent anything.",
     "Prima te la dico. La %s: %s. Ripeti la risposta.": "Let me read it first. Number %s: %s. Say your answer again.",
     "Il messaggio è troppo lungo per leggertelo. Dimmelo più corto.":
         "The message is too long to read back to you. Tell me a shorter one.",

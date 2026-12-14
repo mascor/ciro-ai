@@ -119,6 +119,7 @@ MODELLO_NON_COLLEGATO_RE = re.compile(r"model unavailable|provider not found|no 
 
 def chiedi_modello(prompt, timeout, gettoni=800):
     """(uscita, errore, codice) come _esegui: prima DeepSeek diretto, poi OpenCode."""
+    prompt = senza_segreti(prompt)   # anche le domande aperte e la posta citate nel prompt (#130)
     testo = _deepseek_diretto(prompt, min(timeout, 30), gettoni)
     if testo:
         return testo, "", 0
@@ -289,7 +290,12 @@ def quadro_regole():
 
 
 def _inizio_testo(messaggio):
-    """L'elenco della posta non porta il testo: lo leggo dal file del messaggio."""
+    """Il testo del messaggio su una riga sola, da dire o da mostrare."""
+    return " ".join(testo_messaggio(messaggio).split())
+
+
+def testo_messaggio(messaggio):
+    """L'elenco della posta non porta il testo: lo leggo dal file del messaggio, con le sue righe."""
     percorso = messaggio.get("percorso")
     if not percorso:
         return ""
@@ -300,7 +306,7 @@ def _inizio_testo(messaggio):
     # intestazione (ID, DA, A, ...) poi una riga "---" e il testo
     if "\n---\n" in testo:
         testo = testo.split("\n---\n", 1)[1]
-    return " ".join(testo.split())
+    return testo
 
 
 ISTRUZIONI = """Sei Ciro, l'assistente vocale dell'utente: un personaggio maschile con gli occhiali che vive in una pagina sul suo Mac. Parli al maschile.
@@ -664,10 +670,15 @@ SEGRETO_RE = re.compile(r"\b(?:sk|pk|ghp|gho|ghs|github_pat|xox[abp]|AKIA|AIza)[
                         r"\beyJ[\w-]{10,}\.[\w-]+\.[\w-]+|(?i:(?<=bearer )|(?<=password: )|(?<=password=)|(?<=token=))\S+")
 
 
+def senza_segreti(testo):
+    """Chiavi e password non vanno mai al modello ne' alla voce (#130)."""
+    return SEGRETO_RE.sub("[...]", testo or "")
+
+
 def spiega_domanda(domanda, messaggio):
     """La spiegazione da dire a voce ("" se il modello non risponde)."""
     prompt = per_lingua(PROMPT_SPIEGA, PROMPT_SPIEGA_EN) % (
-        domanda[:600], SEGRETO_RE.sub("[...]", messaggio)[-8000:])
+        senza_segreti(domanda)[:600], senza_segreti(messaggio)[-8000:])
     for gettoni in (2000, 4000):   # la seconda volta con piu' spazio: a volte lo spende tutto a ragionare
         try:
             uscita, _, codice = chiedi_modello(prompt, 45, gettoni)
@@ -751,6 +762,9 @@ class Cervello:
         self.spiegata = None       # {"chiave", "ora", "testo"}: l'ultima domanda spiegata
         self.spiega_sospesa = 0    # «spiega» senza numero: quando ha chiesto quale
         self.chiesto_riattiva = 0  # quando ha chiesto «Riattivo gli avvisi?» (#117)
+        self.interrotta = 0        # quando la voce ha letto una domanda sopra una conferma in sospeso (#129)
+        self.scelta_interrotta = 0  # come sopra, ma Ciro aspettava un numero («Quale domanda?»)
+        self.libera_recente = None  # {"ora", "progetto", "chiave"}: risposta libera ancora annullabile (#129)
         self.domanda_di_ciro = 0   # quando Ciro (il modello) ha chiuso la sua risposta con una domanda
         self.collaudo = None          # calibrazione guidata (collaudo.Collaudo), se c'e'
         self.ultimo_livello = None    # livello del microfono dell'ultima frase (dalla pagina)
@@ -881,6 +895,10 @@ class Cervello:
             return None
         adesso = time.time()
         ultimo = self.ultimo_detto or {}
+        libera = self.libera_recente
+        if (libera and ultimo.get("tipo") == "mandato" and ultimo.get("id") == libera["progetto"]
+                and adesso - libera["ora"] <= CORREZIONE_SECONDI):
+            return self._correggi_libera(testo, libera, None if annulla else cambio.group(1).upper())
         if ultimo.get("tipo") not in ("automatica", "mandato") or ultimo.get("id") not in self.risposte_recenti:
             return None  # si corregge solo la risposta appena data
         ora, scheda, _ = self.risposte_recenti[ultimo["id"]]
@@ -921,6 +939,21 @@ class Cervello:
             risposta += t(" Attenzione: potrebbe aver già agito.")
         return self._detto(testo, risposta, True)
 
+    def _correggi_libera(self, testo, libera, lettera):
+        """La risposta a una sessione nel terminale e' gia' in posta: parte una correzione (#129)."""
+        progetto = libera["progetto"]
+        corpo = ("Correzione dell'utente: annulla la risposta precedente. Non procedere e aspetta una nuova risposta."
+                 if lettera is None else "Correzione dell'utente: la risposta giusta e' %s, non la precedente." % lettera)
+        if libera.get("testo"):
+            corpo += "\n\nDomanda: " + libera["testo"]
+        esito = self._invia({"a": progetto, "tipo": "decisione", "oggetto": "correzione della risposta", "testo": corpo})
+        if esito != t("Mandato a %s.") % progetto:
+            return self._detto(testo, esito, False)
+        if lettera is None:
+            self.libera_recente = None
+            self.risposte_libere.pop(libera["chiave"], None)   # una nuova risposta puo' partire
+        return self._detto(testo, t("Correzione mandata a %s.") % progetto, True)
+
     @staticmethod
     def _autorizzazioni(verbo, progetto):
         try:
@@ -958,6 +991,18 @@ class Cervello:
                 self._aggiorna_domande(domande)
         except Exception:  # noqa: BLE001
             return None
+
+        # la voce ha appena cominciato una domanda mentre Ciro aspettava una conferma: un «sì»
+        # detto adesso puo' essere per l'una o per l'altra; «due» puo' essere la domanda due
+        # o l'opzione due (#129)
+        si_o_no = detto in SI_CORTI | NO_CORTI or e_conferma(detto)
+        trovata = LETTERA_RE.match(detto)
+        if (time.time() - self.interrotta < APPENA_COMINCIATA and (si_o_no or (trovata and not trovata.group(2)))) or (
+                time.time() - self.scelta_interrotta <= CORREZIONE_SECONDI
+                and trovata and not trovata.group(2) and not si_o_no):
+            self.interrotta = self.scelta_interrotta = 0
+            return self._detto(testo, "%s %s" % (self._quale_domanda(),
+                                                t("Di' «domanda» e il numero, poi ripeti la risposta.")), False)
 
         # «B» su un deploy di prova: la regola si salva solo dopo il suo «sì»
         if self.autorizzazione_in_attesa:
@@ -1084,7 +1129,36 @@ class Cervello:
         in coda non conta: l'utente puo' non averlo ancora sentito (#121)."""
         voce = self.numeri.cerca(numero)
         if voce and not str(voce["chiave"]).startswith(("chat|", "calendario|")):
+            numero_atteso = self.lettera_sospesa or self.conferma_lettera
+            if self._dimentica_conferme():
+                self.interrotta = time.time()
+                self.scelta_interrotta = time.time() if numero_atteso else 0
             self.sentite = [s for s in self.sentite if s[0] != voce["chiave"]][-4:] + [(voce["chiave"], time.time())]
+
+    def _dimentica_conferme(self):
+        """Si e' cambiato argomento: un «sì» non vale piu' per quello che Ciro aspettava prima (#129).
+        True se c'era davvero qualcosa in sospeso."""
+        adesso = time.time()
+        sospese = any((self.azione_in_attesa, self.autorizzazione_in_attesa, self.conferma_lettera,
+                       self.lettera_sospesa, adesso - self.chiesto_riattiva <= CORREZIONE_SECONDI,
+                       adesso - self.domanda_di_ciro <= CORREZIONE_SECONDI))
+        self.azione_in_attesa = self.autorizzazione_in_attesa = None
+        self.conferma_lettera = self.lettera_sospesa = None
+        self.chiesto_riattiva = self.domanda_di_ciro = 0
+        return sospese
+
+    def _conferma_scaduta(self, testo, prima):
+        """Una conferma vale 2 minuti. Un «sì» tardivo non salva, non manda e non passa a una
+        domanda: Ciro lo dice."""
+        if not prima or time.time() - prima <= CORREZIONE_SECONDI:
+            return None
+        importante = self.azione_in_attesa or self.autorizzazione_in_attesa or self.conferma_lettera
+        self.azione_in_attesa = self.autorizzazione_in_attesa = None
+        self.conferma_lettera = self.lettera_sospesa = None
+        detto = re.sub(r"[^\w'àèéìòù]+", " ", testo.lower()).strip()
+        if importante and (detto in SI_CORTI | NO_CORTI or e_conferma(detto) or NO_RE.match(detto)):
+            return self._detto(testo, t("È passato troppo tempo: non ho mandato niente."), False)
+        return None
 
     def dimentica_sentite(self):
         """Ciro ha nominato piu' domande insieme: un «sì» adesso non e' per una di prima (#128)."""
@@ -1097,7 +1171,8 @@ class Cervello:
         self.numeri.segna_detta(voce["chiave"])
         self.sentite = [(voce["chiave"], time.time())]
         self.spiegata = None
-        self.lettera_sospesa = None
+        self._dimentica_conferme()
+        self.interrotta = self.scelta_interrotta = 0
         if voce.get("domanda_id"):
             self.annunciate[voce["domanda_id"]] = time.time()
             self.domanda_corrente = voce["domanda_id"]
@@ -1141,8 +1216,17 @@ class Cervello:
         self.chiesto_riattiva = 0
         imposta("silenzio", {"dal": time.time(), "chiave": chiave, "chiesto": False} if chiave else None)
 
-    def chiedi_riattiva(self):
-        self.chiesto_riattiva = time.time()
+    def riattiva_detta(self):
+        """La voce ha cominciato a dire «Riattivo gli avvisi?»: i 2 minuti per rispondere partono
+        da qui, non da quando la frase e' entrata in coda (#129)."""
+        if (self.silenzio() or {}).get("chiesto"):
+            if self._dimentica_conferme():
+                self.interrotta = time.time()
+            self.chiesto_riattiva = time.time()
+
+    def chiedi_riattiva(self, subito=True):
+        if subito:   # in fondo alla risposta che Ciro sta per dire
+            self.chiesto_riattiva = time.time()
         imposta("silenzio", dict(self.silenzio() or {}, chiesto=True))
         return t("Riattivo gli avvisi?")
 
@@ -1150,10 +1234,17 @@ class Cervello:
         if not self.silenzio():
             return None
         detto = re.sub(r"\s+", " ", re.sub(r"[^\w'àèéìòù]+", " ", testo.lower())).strip()
-        chiesto = time.time() - self.chiesto_riattiva <= CORREZIONE_SECONDI
+        # una conferma in sospeso e' sempre piu' recente di «Riattivo gli avvisi?»: il «sì» e' per lei
+        chiesto = time.time() - self.chiesto_riattiva <= CORREZIONE_SECONDI and not (
+            self.azione_in_attesa or self.autorizzazione_in_attesa or self.conferma_lettera or self.lettera_sospesa
+            or self.domanda_di_ciro > self.chiesto_riattiva)
         if RIATTIVA_RE.match(detto) or (chiesto and (detto in SI_CORTI or e_conferma(detto))):
             self.imposta_silenzio(None)
             return self._detto(testo, t("Avvisi riattivati."), False)
+        if detto in ("annulla", "cancel", "cancel it") or detto.startswith("annulla "):
+            corretto = self._correggi(testo, detto)   # prima di tutto corregge la risposta appena data
+            if corretto is not None:
+                return corretto
         if chiesto and (detto in NO_CORTI or NO_RE.match(detto)):
             self.chiesto_riattiva = 0
             return self._detto(testo, t("Va bene, resto in silenzio. Quando vuoi, di' «riattiva gli avvisi»."), False)
@@ -1190,6 +1281,7 @@ class Cervello:
 
     def _spiega(self, voce, testo):
         prima = self.silenzio()
+        self._dimentica_conferme()
         self.imposta_silenzio(voce["chiave"])   # subito: mentre pensa non deve partire un altro avviso
         messaggio = (self.materiale(voce["chiave"]) if self.materiale else "") or ""
         domanda = voce.get("testo") or voce.get("frase") or ""
@@ -1230,6 +1322,7 @@ class Cervello:
     def _risposta_data(self, chiave):
         """La risposta a questa domanda e' partita. Un altro «sì» non passa a una letta prima di lei:
         finche' la sessione non l'ha recepita, qui resta l'ultima («Già mandata»)."""
+        self.interrotta = self.scelta_interrotta = 0
         posto = next((i for i, s in enumerate(self.sentite) if s[0] == chiave), None)
         if posto is not None:
             self.sentite = self.sentite[posto:]
@@ -1415,6 +1508,8 @@ class Cervello:
         if mandato:
             self._risposta_data(voce["chiave"])
             self.risposte_libere[voce["chiave"]] = time.time()
+            self.libera_recente = {"ora": time.time(), "progetto": progetto, "chiave": voce["chiave"],
+                                   "testo": voce.get("testo")}
             self.domande_aperte.pop(progetto, None)
             esito = t("Mandato a %s: %s.") % (progetto, detta)   # se e' sbagliato lo senti subito
         return self._detto(testo, esito, mandato or esito.startswith(t("Mandato")))
@@ -1825,21 +1920,19 @@ class Cervello:
                 self.storico += [("io", testo), ("faccia", consumato["risposta"])]
                 return consumato
 
-        # «Riattivo gli avvisi?», «riattiva gli avvisi»; «3 spiega», «non ho capito la tre»
-        for comando in (self._comando_silenzio, self._comando_spiega):
+        scaduta = self._conferma_scaduta(testo, prima_di_ora)
+        if scaduta is not None:
+            return scaduta
+
+        # «Riattivo gli avvisi?», «riattiva gli avvisi»; «3 spiega», «non ho capito la tre»;
+        # «cosa mi sono perso?» dall'ultima volta che hai parlato con Ciro; «pausa progetti
+        # [tranne X]» / «riprendi i progetti»: subito, senza modello
+        for comando in (self._comando_silenzio, self._comando_spiega,
+                        lambda detto: self._cosa_mi_sono_perso(detto, prima_di_ora), self._comando_pausa):
             fatto = comando(testo)
             if fatto is not None:
+                self._dimentica_conferme()   # si e' cambiato argomento
                 return fatto
-
-        # «cosa mi sono perso?»: dall'ultima volta che hai parlato con Ciro, senza modello
-        perso = self._cosa_mi_sono_perso(testo, prima_di_ora)
-        if perso is not None:
-            return perso
-
-        # «pausa progetti [tranne X]» / «riprendi i progetti»: subito, senza modello
-        comando = self._comando_pausa(testo)
-        if comando is not None:
-            return comando
 
         # risposta a una domanda strutturata: parte subito, senza modello
         veloce = self.risposta_veloce(testo)
@@ -2003,6 +2096,9 @@ class Cervello:
                 if libera and esito.startswith(t("Mandato")):
                     self._risposta_data(libera["chiave"])
                     self.risposte_libere[libera["chiave"]] = time.time()
+                    self.libera_recente = {"ora": time.time(), "progetto": casella, "chiave": libera["chiave"],
+                                           "testo": libera.get("testo")}
+                    self.ultimo_detto = {"tipo": "mandato", "id": casella, "ora": time.time()}
                 if esito.startswith("Non sono riuscito") or "mand" not in risposta.lower():
                     risposta = esito  # errore o risposta muta: dico l'esito vero
                 self.storico.append(("faccia", risposta))

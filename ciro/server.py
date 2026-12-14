@@ -956,7 +956,9 @@ def attese(sessioni=None):
         if progetto not in mossa and secondi > SENZA_SESSIONE_MAX:
             continue  # vecchio e la sessione non e' aperta: non lo dico e non lo mostro
         elenco.append({"progetto": messaggio.get("da"), "tipo": tipo,
-                       "fermo": estrai_fermo(modulo_cervello._inizio_testo(messaggio)),
+                       # dal testo con le sue righe: su una riga sola «Aspetta:» si perde, o si
+                       # porta dietro quello che segue (#130)
+                       "fermo": estrai_fermo(modulo_cervello.testo_messaggio(messaggio)),
                        "testo": (messaggio.get("oggetto") or "")[:280], "secondi": secondi,
                        # il corpo porta la domanda completa con le opzioni A/B/C
                        "dettaglio": modulo_cervello._inizio_testo(messaggio)[:3000]})
@@ -1107,7 +1109,7 @@ def controlla_silenzio(chiavi):
     if not stato or stato.get("chiesto") or stato.get("chiave") in chiavi \
             or time.time() - float(stato.get("dal") or 0) < 20:
         return
-    _in_coda({"testo": _cervello.chiedi_riattiva(), "da": "silenzio"})
+    _in_coda({"testo": _cervello.chiedi_riattiva(subito=False), "da": "silenzio", "numero": RIATTIVO})
 
 
 def segna_viste(numeri):
@@ -1205,7 +1207,7 @@ def _dentro(cornice, argomenti, testo):
 def _testo_parlabile(testo):
     """Toglie percorsi di file, link e riferimenti ai messaggi: non si leggono a voce."""
     testo = re.sub(r"\(\s*messaggio:[^)]*\)?", " ", testo or "", flags=re.I)
-    testo = senza_link(testo)
+    testo = senza_link(modulo_cervello.SEGRETO_RE.sub(" ", testo))
     testo = re.sub(r"^\s*(?:%s),?\s*(che\s+)?(deve|devi)\s+" % NOMI_UTENTE_RE, "", testo, flags=re.I)
     testo = re.sub(r"\s+", " ", testo).strip(" .,;:")
     return testo[:1].upper() + testo[1:]
@@ -1412,6 +1414,19 @@ def giro_gruppo(voci, adesso=None):
 # «numero» di una frase che nomina piu' domande insieme: quando la voce la comincia, la pagina lo
 # dice a /api/sentita e le domande lette prima non contano piu' come «l'ultima sentita» (#128)
 NESSUNA_DOMANDA = 0
+RIATTIVO = -1   # «Riattivo gli avvisi?»: il tempo per rispondere parte quando la voce lo dice (#129)
+
+
+def voce_cominciata(numero):
+    """La pagina ha cominciato a dire la frase che porta questo numero."""
+    if not isinstance(numero, int) or isinstance(numero, bool):
+        return
+    if numero == NESSUNA_DOMANDA:
+        _cervello.dimentica_sentite()
+    elif numero == RIATTIVO:
+        _cervello.riattiva_detta()
+    else:
+        _cervello.segna_sentita(numero)
 
 
 def frase_gruppo(chiavi, voci):
@@ -1525,6 +1540,8 @@ def filtra_coda(voci, attuali=None, adesso=None):
                 except Exception:  # noqa: BLE001
                     attuali = set()
             aperta = voce["chiave"] in attuali
+        elif voce.get("da") == "silenzio":   # solo se aspetta ancora una risposta, anche dopo ore
+            aperta = bool((_cervello.silenzio() or {}).get("chiesto"))
         else:
             aperta = adesso - float(voce.get("quando") or adesso) <= ETA_MASSIMA_CODA
         if aperta:
@@ -2555,11 +2572,7 @@ class Gestore(BaseHTTPRequestHandler):
                          dettaglio=str(dato.get("dettaglio") or "")[:500])
                 self._invia(200, json.dumps({"ok": True}))
             elif percorso == "/api/sentita":   # la voce comincia a leggere la domanda con questo numero
-                numero = json.loads(corpo or b"{}").get("numero")
-                if numero == NESSUNA_DOMANDA and numero is not False:
-                    _cervello.dimentica_sentite()
-                elif isinstance(numero, int):
-                    _cervello.segna_sentita(numero)
+                voce_cominciata(json.loads(corpo or b"{}").get("numero"))
                 self._invia(200, json.dumps({"ok": True}))
             elif percorso == "/api/consumi":
                 salva_consumo(json.loads(corpo or b"{}"))

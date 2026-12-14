@@ -3,6 +3,7 @@
 Run from ciro/: python3 -m unittest tests.test_avvisi_raggruppati
 """
 
+import shutil
 import time
 import unittest
 
@@ -174,6 +175,20 @@ class TestRigaAspetta(unittest.TestCase):
                 ("Il server aspetta: riavvio?", ""), ("Procedo?", ""), ("", "")):
             with self.subTest(testo):
                 self.assertEqual(server.estrai_fermo(testo), atteso)
+
+
+class TestRigaAspettaNellaPosta(BaseCiro):                           # issue 130
+    def test_ordinary_mail_keeps_the_line_to_one_line(self):
+        for testo, atteso in (
+                ("Contesto: pronto.\nAspetta: Rossi\nProcedo?", "Rossi"),
+                ("Aspetta: Rossi\ntoken=FAKE123456789\nProcedo?", "Rossi"),
+                ("Contesto: pronto.\nProcedo?\nAspetta: Rossi", "Rossi"),
+                ("Aspetta: nessuno\nProcedo?", "")):
+            with self.subTest(testo):
+                shutil.rmtree(self.tmp / "posta", ignore_errors=True)
+                server.modulo_posta.invia("ironworks", "opencode", "richiesta", "Procedo?", testo, azione="decisione")
+                voci = [v for v in server.attese() if v.get("progetto") == "ironworks"]
+                self.assertEqual([v["fermo"] for v in voci], [atteso])
 
 
 if __name__ == "__main__":

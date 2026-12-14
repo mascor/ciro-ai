@@ -335,7 +335,8 @@ Windows support is new (#91): tested in CI on Windows, not yet on a real PC. Rep
 | "tre, spiega" / "non ho capito la tre", or written `3 spiega`, `3?` ("explain three") | explains question three: the context, what each answer leads to, what the session recommends. Only from that session's last message: what it does not say is declared as missing. Then a plain "S" or "B" answers it |
 | (after an explanation) | no other alert is spoken, calendar included; they stay on the page. After your answer Ciro asks "Riattivo gli avvisi?"; "riattiva gli avvisi" or the button at the top resume them at any time |
 | "chiudi cinque" ("close five") or the **×** on the panel | hides item five until something new arrives (a new question from that session, a new Chat message); the session's question stays unanswered |
-| "annulla" / "rispondi due" (within 2 min) | sends a correction for the answer just given |
+| "annulla" / "rispondi due" (within 2 min) | sends a correction for the answer just given, also to a session waiting in its terminal |
+| (a "Confermi?" from Ciro) | is valid for 2 minutes and only until the subject changes: after another question, an explanation or another command, a "sì" no longer confirms it |
 | "lo gestisco" / "ci penso io" ("I'll handle it"), or "sette, lo gestisco" | stops the alerts of the red appointment just announced (or number seven) for the rest of the day |
 | "ignora l'undici" / "silenzia l'undici" | never alerts again for the Google Chat conversation of message eleven |
 | "da ora in poi …" ("from now on …") | saves a general rule |
