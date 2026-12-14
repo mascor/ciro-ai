@@ -450,6 +450,7 @@ function riproduci(audio) {
 }
 
 // ------------------------------------------------------ fischi e richiami
+let avvisiOgni = 0;   // minuti tra gli annunci delle domande non urgenti; 0 = subito
 let silenzio = false; // mentre spiega una domanda: nessun altro avviso a voce (#117)
 let muto = false; // voce spenta dal Mac (~/.config/faccia/muto)
 
@@ -479,7 +480,7 @@ function segnalaAttivita() {
 }
 
 function controllaInattivita() {
-  if (!sveglia || silenzio) return;
+  if (!sveglia || silenzio || avvisiOgni) return;   // avvisi raggruppati (#118): nessun richiamo in mezzo
   if (performance.now() - ultimaAttivita < ATTESA_RICHIAMO) return;
   ultimaAttivita = performance.now();
   if (richiami % 2 === 0) {
@@ -1266,11 +1267,18 @@ function disegnaAttese(elenco) {
   }
   const chat = elenco.filter((a) => a.tipo === "chat");
   const appuntamenti = elenco.filter((a) => a.tipo === "calendario");
-  const sessioni = elenco.filter((a) => a.tipo !== "chat" && a.tipo !== "calendario");
+  const tutte = elenco.filter((a) => a.tipo !== "chat" && a.tipo !== "calendario");
+  const ferme = tutte.filter((a) => a.fermo);
+  const sessioni = tutte.filter((a) => !a.fermo);
   // appuntamenti rossi del calendario: in cima, non si possono spostare (M6)
   if (appuntamenti.length) {
     pannelloAttese.appendChild(gruppo(T("Appuntamenti rossi"), appuntamenti.filter((a) => !a.non_aggiornato).length));
     disegnaDomande(appuntamenti);
+  }
+  // issue #119: prima le domande che tengono fermo un cliente o un collega
+  if (ferme.length) {
+    pannelloAttese.appendChild(gruppo(T("Tengono fermo qualcuno"), ferme.length));
+    disegnaDomande(ferme);
   }
   // i messaggi di Chat urgenti (giudicati da DeepSeek) stanno in cima, gia' aperti
   const urgenti = chat.filter((a) => a.urgente);
@@ -1327,7 +1335,7 @@ function disegnaDomande(elenco, tinta) {
     const unaRiga = diCalendario && !attesa.non_aggiornato;
     riga.className = "attesa " + (attesa.tipo === "domanda" ? "" : diCalendario ? "calendario"
       : diChat ? "chat" : "posta") +
-      (diChat && attesa.urgente ? " urgente" : "") + (unaRiga ? " una-riga" : "") +
+      (diChat && attesa.urgente ? " urgente" : "") + (attesa.fermo ? " ferma" : "") + (unaRiga ? " una-riga" : "") +
       (diChat || diCalendario ? "" : " lampeggia");   // issue #50: una sessione ti aspetta
     riga.title = diChat ? (attesa.motivo || attesa.testo || "")
       : (attesa.testo ? attesa.testo + "\n" : "") + (unaRiga ? [attesa.account, attesa.calendario].filter(Boolean).join(" · ")
@@ -1355,7 +1363,7 @@ function disegnaDomande(elenco, tinta) {
     const dove = diChat ? "Chat " + String(attesa.account || "") : T(attesa.tipo);
     quando.textContent = unaRiga ? T("tra %s min", attesa.minuti) : diCalendario
       ? [attesa.account, attesa.calendario].filter(Boolean).join(" · ")
-      : `${dove} · ${testoAttesa(attesa.secondi)}`;
+      : `${attesa.fermo ? T("aspetta %s", attesa.fermo) : dove} · ${testoAttesa(attesa.secondi)}`;
     const testo = document.createElement("p");
     testo.textContent = attesa.testo_breve || attesa.testo;
     if (unaRiga) {
@@ -1684,6 +1692,7 @@ function disegnaQuadro(dati) {
   disegnaLingua(dati.lingua);
   disegnaPausa(dati.pausa);
   disegnaSilenzio(dati.silenzio);
+  avvisiOgni = Number(dati.avvisi_ogni) || 0;
   disegnaGuida(dati.guida);
   const calibrata = dati.microfono && Number(dati.microfono.soglia);
   if (calibrata > 0) sogliaCalibrata = calibrata;

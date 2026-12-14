@@ -45,6 +45,7 @@ class BaseCiro(unittest.TestCase):
         }
         modulo_cervello.RADICE_POSTA = self.tmp / "posta"
         modulo_cervello.IMPOSTAZIONI = self.tmp / "impostazioni.json"   # never the real settings
+        modulo_cervello.imposta("avvisi_ogni", 0)   # every question at once; grouped: tests.test_avvisi_raggruppati
         modulo_cervello.REGISTRO = self.tmp / "conversazioni.log"
         modulo_cervello.MEMORIA = self.tmp / "memoria-ciro.md"
         modulo_cervello.CONTESTO = self.tmp / "contesto.json"

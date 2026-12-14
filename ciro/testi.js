@@ -38,6 +38,8 @@ const EN_UI = {
   "Ciro smette di annunciare le domande delle sessioni (restano nel pannello)":
     "Ciro stops announcing the sessions' questions (they stay in the panel)",
   "Progetti in pausa": "Projects paused",
+  "Tengono fermo qualcuno": "Someone is blocked",
+  "aspetta %s": "%s is waiting",
   "🔕 Riattiva avvisi": "🔕 Resume alerts",
   "Ciro non dice nessun avviso finché non li riattivi (li vedi sulla pagina)":
     "Ciro speaks no alerts until you resume them (you see them on the page)",

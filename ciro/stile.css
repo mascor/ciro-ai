@@ -1348,6 +1348,8 @@ button {
     background: #1d2b42;
   }
   .attesa.calendario { --barra: #ff6b5e; }
+  .attesa.ferma { --barra: #ff9a3c; }          /* #119: qualcuno e' fermo finche' non rispondi */
+  .attesa.ferma .attesa-testa > span { min-width: 0; overflow-wrap: anywhere; text-align: right; }
   .attesa.una-riga { margin-bottom: .3em; }
   .una-riga .attesa-testa { gap: .7em; }
   .una-riga .attesa-testa p { margin: 0; color: #15100a; font-weight: 700; }

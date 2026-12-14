@@ -447,6 +447,21 @@ def estrai_domanda(testo):
     return ""
 
 
+ASPETTA_RE = re.compile(r"^\W*(?:Aspettano|Aspetta|Waiting)\s*:\s*(.+)$", re.IGNORECASE)
+NESSUNO_RE = re.compile(r"^\W*(?:nessun\w*|niente|no|tu|te|solo te|none|nobody|no one|nothing|you)\b|^\W*$", re.IGNORECASE)
+
+
+def estrai_fermo(testo):
+    """Chi resta fermo finche' l'utente non risponde, dalla riga «Aspetta: Rossi (cliente)»
+    scritta con la domanda (issue ciro-ai#119); '' se manca o dice «nessuno»."""
+    for riga in reversed((testo or "").splitlines()):
+        trovata = ASPETTA_RE.match(senza_markdown_semplice(riga).strip())
+        if trovata:
+            chi = trovata.group(1).strip(" .;«»\"")
+            return "" if NESSUNO_RE.match(chi) else chi[:80]
+    return ""
+
+
 # Riga di un'opzione di scelta: "- **A** — testo", "A) testo", "**S** = si", "1. testo".
 OPZIONE_RE = re.compile(
     r"^(?:[-*•]\s+)?(?:\*\*|__)?\(?(?:[A-F]|S|N|[1-9])(?:\)|\.|:)?(?:\*\*|__)?"
@@ -650,6 +665,7 @@ def costruisci_sessione(sessione, projects_dir, adesso_ms=None, nomi_utente=None
         "aspetta_utente": aspetta_utente,
         "domanda_per_utente": aspetta_utente,   # vecchio nome, stesso valore
         "domanda": domanda,
+        "fermo": estrai_fermo(testo) if domanda else "",
         "anteprima": anteprima(testo),
         "ascolta_posta": ascolta,
     }
