@@ -1242,3 +1242,120 @@ button {
   #pannello-destra #pannello-sessioni .mini { margin-top: 0; }
   #pannello > h2 { letter-spacing: .08em; }
 }
+
+/* ------------------------------------------------------------------
+   14/12/2026 (issue #104): pagina vista su una TV Full HD, da lontano. Colori pieni al
+   posto delle velature, misure che crescono con lo schermo (em: la base la da' faccia.js). */
+@media (min-width: 861px) {
+  #scena { --testo: #f2f7fc; --testo-tenue: #a9bacb; color: var(--testo); }
+  #pannello > h2 { font-size: clamp(24px, 1.6vw, 40px); }
+  #pannello-destra h2 { font-size: clamp(18px, 1.25vw, 30px); }
+  #comandi-alto button { font-size: clamp(12px, .85vw, 19px); }
+  #stato { font-size: clamp(13px, 1vw, 20px); }
+  #sottotitoli p { font-size: clamp(15px, 1.2vw, 28px); }
+
+  #pannello-attese .gruppo {
+    font-size: .8em;
+    font-weight: 700;
+    letter-spacing: .08em;
+    margin: 0 0 .5em;
+    padding: 0 .2em .2em;
+    color: var(--testo);
+    border-bottom: 3px solid #64778c;
+  }
+  #pannello-attese .gruppo.tinto { color: hsl(var(--tinta) 85% 78%); border-color: hsl(var(--tinta) 75% 60%); }
+  #pannello-attese .attesa + .gruppo, #pannello-attese .casella + .gruppo { margin-top: 1em; }
+
+  /* box: barra piena con progetto e attesa, testo bianco su fondo scuro pieno */
+  .attesa, .attesa.posta, .attesa.calendario {
+    --barra: #ffc531;
+    padding: 0;
+    margin-bottom: .55em;
+    overflow: hidden;
+    border: 3px solid var(--barra);
+    border-radius: .4em;
+    background: #1d2b42;
+  }
+  .attesa.calendario { --barra: #ff6b5e; }
+  .attesa:hover { background: #2a3c5a; }
+  .attesa-testa {
+    padding: .22em .6em;
+    font-size: 1em;
+    align-items: center;
+    background: var(--barra);
+    color: #15100a;
+  }
+  .attesa-testa b { font-weight: 800; }
+  .attesa-testa span { font-size: .78em; font-weight: 700; opacity: 1; }
+  .attesa-testa .numero-domanda {
+    font-size: .9em;
+    margin-right: .5em;
+    padding: 0 .4em;
+    border: 0;
+    border-radius: .3em;
+    background: #15100a;
+    color: var(--barra);
+  }
+  .attesa p {
+    margin: 0;
+    padding: 0;
+    font-size: 1em;
+    font-weight: 500;
+    line-height: 1.3;
+    opacity: 1;
+    color: #fff;
+    margin: .35em .6em .45em;
+    -webkit-line-clamp: var(--righe, 5);
+  }
+  #pannello-attese .opzioni { margin: 0 .6em .55em; gap: .5em; }
+  #pannello-attese .opzioni button {
+    min-width: 3em;
+    padding: .2em .8em;
+    font-size: .95em;
+    font-weight: 800;
+    border: 0;
+    border-radius: .35em;
+    background: #6ee7f9;
+    color: #06222a;
+  }
+  #pannello-attese .opzioni button:hover { background: #b4f3fd; }
+  .chiudi-voce { font-size: 1.2em; opacity: .75; }
+  #pannello-attese .vuoto { font-size: 1.2em; }
+
+  /* il richiamo fa respirare il bordo: la barra e il testo restano fermi */
+  .attesa.lampeggia { animation: richiamo-box 1.6s ease-in-out infinite; }
+
+  /* Google Chat: stesse regole, un colore per casella */
+  .casella { margin-bottom: .55em; border: 3px solid rgb(var(--c)); border-radius: .4em; background: #1a2538; }
+  .casella-testa { padding: .22em .6em; font-size: .85em; background: rgb(var(--c)); color: #0a1018; border: 0; }
+  .casella-testa .mail { color: inherit; font-weight: 800; }
+  .casella-testa .pallino-casella { display: none; }
+  .casella-testa .conta { opacity: 1; font-weight: 700; }
+  .casella-testa .avviso { color: #7a0010; font-weight: 800; }
+  .messaggio { padding: .35em .6em; border-top-color: rgba(255, 255, 255, .16); }
+  .messaggio .chi, .messaggio.corta .chi { font-size: .9em; }
+  .messaggio .numero-domanda { font-size: .8em; }
+  .messaggio .quando, .messaggio .motivo { font-size: .7em; opacity: .85; }
+  .messaggio .testo { font-size: .85em; opacity: 1; -webkit-line-clamp: var(--righe, 3); }
+  .messaggio.urgente .chi::after { font-size: .75em; color: #fff; background: #d3222f; border-color: #d3222f; }
+  .spazi-chiusi { font-size: .8em; opacity: 1; }
+
+  /* sessioni */
+  #pannello-destra #pannello-sessioni .pallino-sessione { background: #8496ab; }
+  #pannello-destra #pannello-sessioni li.lavora .pallino-sessione { background: var(--ciano); }
+  #pannello-destra #pannello-sessioni li.attende .pallino-sessione { background: #ffc531; }
+  #pannello-destra #pannello-sessioni .domanda { color: #d3dfeb; }
+  #pannello-destra #pannello-sessioni.senza-sintesi .domanda { display: none; }
+  #pannello-destra #pannello-sessioni li.attende { background: #4a3a10; }
+  #pannello-destra #pannello-sessioni li.attende .mini { color: #ffd257; }
+  #pannello-destra #pannello-sessioni li.testata-gruppo { border-bottom-width: 2px; color: hsl(var(--tinta, 215) 85% 78%); border-color: hsl(var(--tinta, 215) 75% 60%); }
+  #pannello-destra #pannello-sessioni li.testata-gruppo.altre { color: var(--testo); border-color: #64778c; }
+  #scena.dorme #pannello-destra { opacity: 1; }
+}
+@keyframes richiamo-box {
+  0%, 100% { box-shadow: 0 0 0 0 transparent; border-color: var(--barra); }
+  50% { box-shadow: inset 0 0 0 3px #fff; border-color: #fff; }
+}
+@media (min-width: 861px) and (prefers-reduced-motion: reduce) {
+  .attesa.lampeggia { animation: none; background: #1d2b42; box-shadow: none; }
+}

@@ -154,5 +154,42 @@ class TestGruppi(unittest.TestCase):
         self.assertFalse(self.file.exists())
 
 
+class TestGruppiDelleAttese(unittest.TestCase):
+    """Issue #104: the cards of «Waiting for you» use the groups of the sessions."""
+
+    def setUp(self):
+        sostituto = mock.patch.object(server, "_gruppo_noto", {})
+        sostituto.start()
+        self.addCleanup(sostituto.stop)
+
+    def completa(self, voci, schede=()):
+        return server.completa_attese(voci, schede)
+
+    def test_stesso_gruppo_della_sessione(self):
+        schede = [{"progetto": "site", "gruppo": "Acme"}, {"progetto": "notes", "gruppo": ""}]
+        voci = self.completa([{"tipo": "domanda", "progetto": "site", "testo": "Ok?"},
+                              {"tipo": "decisione", "progetto": "notes", "testo": "Ok?"},
+                              {"tipo": "posta", "progetto": "mai-visto", "testo": "Ok?"}], schede)
+        self.assertEqual([v["gruppo"] for v in voci], ["Acme", "", ""])
+
+    def test_sessione_chiusa_resta_nel_suo_gruppo(self):
+        self.completa([], [{"progetto": "site", "gruppo": "Acme"}])
+        self.assertEqual(self.completa([{"tipo": "decisione", "progetto": "site", "testo": "Ok?"}])[0]["gruppo"], "Acme")
+
+    def test_testo_breve_senza_link_e_testo_intero_invariato(self):
+        intero = "L'utente, che deve approvare la PR #5 (https://example.com/pull/5) e provare il sito (messaggio: /tmp/a.md)"
+        voce = self.completa([{"tipo": "domanda", "progetto": "site", "testo": intero}])[0]
+        self.assertEqual(voce["testo_breve"], "Approvare la PR #5 e provare il sito")
+        self.assertEqual(voce["testo"], intero)
+
+    def test_testo_solo_link_resta_visibile(self):
+        voce = self.completa([{"tipo": "domanda", "progetto": "site", "testo": "https://example.com/5"}])[0]
+        self.assertEqual(voce["testo_breve"], "https://example.com/5")
+
+    def test_chat_e_calendario_invariati(self):
+        voci = [{"tipo": "chat", "testo": "Ciao"}, {"tipo": "calendario", "testo": "Riunione"}]
+        self.assertEqual(self.completa([dict(v) for v in voci]), voci)
+
+
 if __name__ == "__main__":
     unittest.main()

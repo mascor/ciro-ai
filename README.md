@@ -36,15 +36,16 @@ Ciro removes that friction:
 
 ## What you see
 
-Most of the page (about 70%) is for what needs you:
+Most of the page (about two thirds) is for what needs you:
 
 | Left column | Main area: **Waiting for you** |
 |---|---|
-| Ciro's face: it moves its mouth with the real audio, sleeps when switched off, and shows subtitles of what you said and what it says | Red calendar appointments first (closest first, with a «Lo gestisco» button), then the questions of the sessions, oldest first, with a button for each option |
+| Ciro's face: it moves its mouth with the real audio, sleeps when switched off, and shows subtitles of what you said and what it says | Red calendar appointments first (closest first, with a «Lo gestisco» button), then the questions of the sessions, in the same groups as the session list and oldest first in each group, with a button for each option |
 | **Sessions**: one card per open Claude Code session, with its state, how long it has been in that state and a one-line summary, grouped by the owner of the repository. Click a session to move its project to another group. In each group the sessions waiting for you go first, with an amber background and a slowly "breathing" border | Google Chat in a second column, one card per account, urgent messages on top. On a narrower window the two columns become one |
 
-The sessions always fit on screen: with many of them the summaries get shorter and then the
-text gets smaller. «Waiting for you» scrolls instead, so its text stays large.
+The text follows the size of the window, so the page can be read from a distance on a TV. The
+sessions always fit on screen: with many of them the summaries get shorter and then disappear.
+«Waiting for you» gets smaller only down to a readable size, then it scrolls.
 
 ---
 

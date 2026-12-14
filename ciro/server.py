@@ -2128,12 +2128,29 @@ def schede_sessioni(sessioni, repo_di=repo_di, gruppi=None):
     return schede
 
 
+_gruppo_noto = {}   # progetto -> ultimo gruppo visto: vale anche a sessione chiusa
+
+
+def completa_attese(voci, schede):
+    """Per i box di «Ti aspettano» (issue #104): lo stesso gruppo della sessione e un testo
+    senza link, percorsi e nome dell'utente. "testo" resta intero: da li' vengono chiave e numero."""
+    for scheda in schede:
+        _gruppo_noto[scheda["progetto"]] = scheda["gruppo"]
+    for voce in voci:
+        if voce.get("tipo") in ("chat", "calendario"):
+            continue
+        voce["gruppo"] = _gruppo_noto.get(voce.get("progetto"), "")
+        senza = re.sub(r"\(\s*https?://[^)\s]*\s*\)?|https?://\S+", " ", voce.get("testo") or "")
+        voce["testo_breve"] = _testo_parlabile(senza) or voce.get("testo") or ""
+    return voci
+
+
 def quadro():
     """Dati per i pannelli: chi ti aspetta e le sessioni aperte (i consumi non si mostrano piu', #98)."""
     sessioni = modulo_cervello.leggi_sessioni() or []
     gruppi = leggi_gruppi()
     schede = schede_sessioni(sessioni, gruppi=gruppi)
-    return {"attese": attese(sessioni), "sessioni": schede, "gruppi": elenco_gruppi(gruppi, schede),
+    return {"attese": completa_attese(attese(sessioni), schede), "sessioni": schede, "gruppi": elenco_gruppi(gruppi, schede),
             "pausa": stato_pausa(), "collaudo": _collaudo.fase, "guida": _collaudo.stato_guida(),
             "calibrato": bool(modulo_cervello.leggi_impostazioni().get(modulo_cervello.chiave_lingua("calibrato"))),
             "lingua": lingua(),
