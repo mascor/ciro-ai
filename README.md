@@ -40,8 +40,8 @@ Most of the page (about two thirds) is for what needs you:
 
 | Left column | Main area: **Waiting for you** |
 |---|---|
-| Ciro's face: it moves its mouth with the real audio, sleeps when switched off, and shows subtitles of what you said and what it says | Red calendar appointments first (closest first, with a «Lo gestisco» button), then the questions of the sessions, in the same groups as the session list and oldest first in each group, with a button for each option |
-| **Sessions**: one card per open Claude Code session, with its state, how long it has been in that state and a one-line summary, grouped by the owner of the repository. Click a session to move its project to another group. In each group the sessions waiting for you go first, with an amber background and a slowly "breathing" border | Google Chat in a second column, one card per account, urgent messages on top. On a narrower window the two columns become one |
+| Ciro's face, at the bottom: it moves its mouth with the real audio and sleeps when switched off. Next to it the last messages between you and Ciro, the newest at the bottom | Red calendar appointments first (closest first, with a «Lo gestisco» button), then the questions of the sessions, in the same groups as the session list and oldest first in each group, with a button for each option |
+| **Sessions**, above Ciro: one card per open Claude Code session, with its state, how long it has been in that state and a one-line summary, grouped by the owner of the repository. Click a session to move its project to another group. In each group the sessions waiting for you go first, with an amber background and a slowly "breathing" border | Google Chat in a second column, one card per account, urgent messages on top. On a narrower window the two columns become one |
 
 The text follows the size of the window, so the page can be read from a distance on a TV. The
 sessions always fit on screen: with many of them the summaries get shorter and then disappear.
