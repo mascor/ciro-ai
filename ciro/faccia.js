@@ -300,14 +300,56 @@ function evento(tipo, dettaglio) {
 const coda = [];
 let inCorso = false;
 
-// sottotitoli sotto il personaggio: l'ultima frase tua e l'ultima di Ciro
-function sottotitolo(chi, testo) {
-  const riga = document.getElementById(chi === "io" ? "sotto-tu" : "sotto-ciro");
-  if (!riga) return;
+// Accanto al personaggio: gli ultimi messaggi tra te e Ciro (issue #107), il piu' nuovo in
+// basso. Degli annunci resta solo l'ultimo, finche' non arriva altro: sono gia' nei box.
+const riquadroDialogo = document.getElementById("sottotitoli");
+const DIALOGO_MASSIMO = 8;
+const RISPOSTA_BREVE = 4;       // parole, come in server.py
+let dialogo = [];               // { chi: "io" | "lui", testo, provvisorio }
+let dialogoRipreso = false;
+
+function scriviDialogo(chi, testo, provvisorio) {
   const pulito = (testo || "").trim();
-  riga.querySelector("span").textContent = pulito;
-  riga.classList.toggle("vuoto", !pulito);
+  // a una risposta breve («cinque, sì») serve sopra la domanda: quell'annuncio resta
+  const breve = chi === "io" && pulito.split(/\s+/).length <= RISPOSTA_BREVE;
+  dialogo = dialogo.filter((m) => !m.provvisorio || (breve && m.testo !== "…"))
+    .map((m) => ({ ...m, provvisorio: false }));
+  const ultimo = dialogo[dialogo.length - 1];
+  if (pulito && !(ultimo && ultimo.chi === chi && ultimo.testo === pulito)) {
+    dialogo.push({ chi, testo: pulito, provvisorio: Boolean(provvisorio) });
+  }
+  dialogo = dialogo.slice(-DIALOGO_MASSIMO);
+  disegnaDialogo();
 }
+
+// dopo un ricaricamento i messaggi precedenti arrivano dal server, una volta sola
+function riprendiDialogo(righe) {
+  if (dialogoRipreso || !Array.isArray(righe)) return;
+  dialogoRipreso = true;
+  if (dialogo.length || !righe.length) return;
+  dialogo = righe.slice(-DIALOGO_MASSIMO);
+  disegnaDialogo();
+}
+
+function disegnaDialogo() {
+  riquadroDialogo.innerHTML = "";
+  for (const { chi, testo } of dialogo) {
+    const riga = document.createElement("p");
+    riga.className = chi;
+    riga.title = testo;
+    const nome = document.createElement("b");
+    nome.textContent = chi === "io" ? T("Tu") : "Ciro";
+    const frase = document.createElement("span");
+    frase.textContent = testo;
+    riga.append(nome, frase);
+    riquadroDialogo.appendChild(riga);
+  }
+  // niente fumetti tagliati a meta': tolgo i piu' vecchi finche' entrano tutti
+  while (riquadroDialogo.children.length > 1 && riquadroDialogo.scrollHeight > riquadroDialogo.clientHeight + 1) {
+    riquadroDialogo.firstElementChild.remove();
+  }
+}
+window.addEventListener("resize", disegnaDialogo);
 
 // Divide in frasi: la prima parte subito, le altre si preparano mentre parla.
 // I pezzi molto corti si uniscono al seguente (la voce resta naturale).
@@ -338,7 +380,6 @@ function caricaVoce(testo) {
 function di(testo) {
   if (!paginaAttiva) return; // seconda scheda: zitta, la voce la fa l'altra
   const pulito = (testo || "").trim();
-  if (pulito && (sveglia || muto)) sottotitolo("ciro", pulito); // anche se zitto: la leggi
   if (!pulito || !sveglia || muto) return; // spento o zitto: resta solo nella chat
   for (const frase of dividiFrasi(pulito)) coda.push({ testo: frase, audio: null });
   if (!inCorso) prossimo();
@@ -715,7 +756,7 @@ async function inviaDiscorso(pezzi, pause) {
       if (!dato.resto) {           // solo «Ciro»: un fischio e ti ascolta
         evento("chiamato", "");
         fischia();
-        sottotitolo("ciro", T("Dimmi."));
+        scriviDialogo("lui", T("Dimmi."), true);
         impostaFase("ascolto");
         return;
       }
@@ -754,7 +795,7 @@ async function chiediAlCervello(testo, livello, pause) {
     const dato = await risposta.json();
     const frase = (dato.risposta || "").trim();
     if (!frase) { // solo un grazie o un saluto: Ciro non risponde
-      sottotitolo("ciro", "");
+      scriviDialogo("lui", "");
       impostaFase(micAttivo ? "ascolto" : "pronto");
       return;
     }
@@ -765,6 +806,7 @@ async function chiediAlCervello(testo, livello, pause) {
   } catch (errore) {
     console.warn(errore);
     evento("errore-cervello", errore && errore.message);
+    scriviDialogo("lui", rispostaProvvisoria(testo));
     di(rispostaProvvisoria(testo));
   }
 }
@@ -779,11 +821,9 @@ function rispostaProvvisoria(testo) {
 }
 
 // ------------------------------------------------------------------- la chat
-function aggiungiMessaggio(chi, testo) {
-  if (chi === "io") {
-    sottotitolo("io", testo);
-    sottotitolo("ciro", "…");
-  }
+function aggiungiMessaggio(chi, testo, annuncio) {
+  scriviDialogo(chi, testo, annuncio);
+  if (chi === "io") scriviDialogo("lui", "…", true);
   const riga = document.createElement("div");
   riga.className = "riga " + chi;
   const fumetto = document.createElement("div");
@@ -921,7 +961,7 @@ controllaVersione();
 })();
 
 // Il mouse sposta lo sguardo: la faccia sembra viva. Dal 14/12/2026 (#98) Ciro sta
-// in alto a sinistra: lo sguardo parte dal centro della faccia, non della finestra.
+// nella colonna di sinistra: lo sguardo parte dal centro della faccia, non della finestra.
 const figuraCiro = document.getElementById("faccia");
 window.addEventListener("mousemove", (evento) => {
   const r = figuraCiro.getBoundingClientRect();
@@ -1154,8 +1194,8 @@ function disegnaAttese(elenco) {
 // Testo grande quanto permette lo schermo (anche una TV vista da lontano): si riduce
 // solo se serve a far entrare tutte le voci; sotto il minimo la colonna scorre.
 function adattaAttese() {
-  const massimo = Math.max(18, Math.min(40, Math.round(innerWidth * 0.0158)));
-  const minimo = Math.max(16, Math.round(innerWidth * 0.0094));
+  const massimo = Math.max(17, Math.min(32, Math.round(innerWidth * 0.0126)));
+  const minimo = Math.max(15, Math.round(innerWidth * 0.0084));
   const prove = [[massimo, 5]];
   for (let px = massimo - 1; px >= minimo; px--) prove.push([px, 3]);
   prove.push([minimo, 2]);
@@ -1408,22 +1448,27 @@ function tintaDi(testo) {
 }
 
 // Tutte le sessioni sempre visibili, senza scorrere: prima riduco le righe di
-// sintesi da 3 a 1, poi la grandezza del testo (da 15 px, 24 su una TV Full HD), poi
-// nascondo la sintesi e riparto dal testo grande (fino a 8 px).
+// sintesi da 3 a 1 e la grandezza del testo; poi, ogni volta ripartendo dal testo grande,
+// nascondo la sintesi e avvicino le righe. Solo alla fine scendo fino a 8 px.
 const pannelloDestra = document.getElementById("pannello-destra");
 function adattaSessioni() {
   const entra = () => pannelloSessioni.scrollHeight <= pannelloSessioni.clientHeight + 1;
-  const prove = [];
-  const massimo = Math.max(15, Math.min(30, Math.round(innerWidth * 0.0125)));
+  const prove = [];   // [px, righe di sintesi, righe fitte]
+  const massimo = Math.max(14, Math.min(24, Math.round(innerWidth * 0.01)));
   for (const righe of [3, 2]) prove.push([massimo, righe]);
-  // sotto questa misura, da lontano, e' meglio togliere la sintesi e tenere grandi i nomi
-  const leggibile = innerWidth * 0.0083;
-  for (let px = massimo; px >= leggibile; px -= 0.5) prove.push([px, 1]);
-  for (let px = massimo; px >= 8; px -= 0.5) prove.push([px, 0]);
-  for (const [px, righe] of prove) {
+  // sotto queste misure, da lontano, non si legge: meglio togliere qualcosa (issue #107)
+  const conSintesi = innerWidth * 0.0075, soloNomi = innerWidth * 0.0068;
+  const scendi = (fino, ...altro) => {
+    for (let px = massimo; px >= fino; px -= 0.5) prove.push([px, ...altro]);
+  };
+  scendi(conSintesi, 1);
+  scendi(soloNomi, 0);
+  scendi(8, 0, true);
+  for (const [px, righe, fitte] of prove) {
     pannelloSessioni.style.fontSize = px + "px";
     pannelloSessioni.style.setProperty("--righe", righe || 1);
     pannelloSessioni.classList.toggle("senza-sintesi", !righe);
+    pannelloSessioni.classList.toggle("fitte", Boolean(fitte));
     if (entra()) return;
   }
 }
@@ -1518,6 +1563,7 @@ function disegnaQuadro(dati) {
   gruppiNoti = dati.gruppi || [];
   disegnaAttese(dati.attese || []);
   disegnaSessioni(dati.sessioni || []);
+  riprendiDialogo(dati.dialogo);
   // dopo un ricaricamento: una credenziale ancora chiesta riapre il campo
   const credenziale = (dati.attese || []).find((a) => a.operazione === "credenziali" && a.domanda_id);
   if (credenziale) mostraCredenziale(credenziale);
@@ -1725,7 +1771,7 @@ async function controllaMessaggi() {
         mostraCredenziale({ domanda_id: messaggio.domanda_id, progetto: messaggio.progetto,
                             testo: messaggio.testo, nome_credenziale: messaggio.nome_credenziale });
       }
-      aggiungiMessaggio("lui", messaggio.testo);
+      aggiungiMessaggio("lui", messaggio.testo, true);
       di(messaggio.testo);
       eseguiComando(messaggio);
     }

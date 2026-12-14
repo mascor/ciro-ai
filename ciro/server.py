@@ -2145,12 +2145,37 @@ def completa_attese(voci, schede):
     return voci
 
 
+DIALOGO_MASSIMO = 8
+RISPOSTA_BREVE = 4   # parole: «cinque, sì» ha bisogno della domanda sopra
+
+
+def dialogo_recente(storico, massimo=DIALOGO_MASSIMO):
+    """Gli ultimi scambi tra l'utente e Ciro (issue #107), per riempire la pagina appena aperta:
+    ogni tua frase e la risposta subito dopo. Degli annunci, gia' nei box, solo quello
+    a cui hai risposto in poche parole."""
+    righe, atteso, annuncio = [], False, None
+    for chi, testo in storico:
+        if chi == "io":
+            if annuncio and len(testo.split()) <= RISPOSTA_BREVE:
+                righe.append({"chi": "lui", "testo": annuncio})
+            annuncio = None
+            righe.append({"chi": "io", "testo": testo})
+            atteso = True
+        elif atteso:
+            righe.append({"chi": "lui", "testo": testo})
+            atteso = False
+        else:
+            annuncio = testo
+    return righe[-massimo:]
+
+
 def quadro():
     """Dati per i pannelli: chi ti aspetta e le sessioni aperte (i consumi non si mostrano piu', #98)."""
     sessioni = modulo_cervello.leggi_sessioni() or []
     gruppi = leggi_gruppi()
     schede = schede_sessioni(sessioni, gruppi=gruppi)
     return {"attese": completa_attese(attese(sessioni), schede), "sessioni": schede, "gruppi": elenco_gruppi(gruppi, schede),
+            "dialogo": dialogo_recente(list(_cervello.storico)),
             "pausa": stato_pausa(), "collaudo": _collaudo.fase, "guida": _collaudo.stato_guida(),
             "calibrato": bool(modulo_cervello.leggi_impostazioni().get(modulo_cervello.chiave_lingua("calibrato"))),
             "lingua": lingua(),

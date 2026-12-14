@@ -191,5 +191,26 @@ class TestGruppiDelleAttese(unittest.TestCase):
         self.assertEqual(self.completa([dict(v) for v in voci]), voci)
 
 
+class TestDialogo(unittest.TestCase):
+    """Issue #107: the last messages next to Ciro."""
+
+    def dialogo(self, *storico, **altro):
+        return [(r["chi"], r["testo"]) for r in server.dialogo_recente(list(storico), **altro)]
+
+    def test_scambi_senza_annunci(self):
+        self.assertEqual(self.dialogo(("faccia", "Domanda uno"), ("io", "Dimmi chi sta lavorando adesso"), ("faccia", "Due."),
+                                      ("faccia", "Domanda due"), ("faccia", "Domanda tre")),
+                         [("io", "Dimmi chi sta lavorando adesso"), ("lui", "Due.")])
+
+    def test_risposta_breve_con_la_sua_domanda(self):
+        self.assertEqual(self.dialogo(("faccia", "Domanda uno"), ("faccia", "Domanda due"), ("io", "due, sì"), ("faccia", "Mandato.")),
+                         [("lui", "Domanda due"), ("io", "due, sì"), ("lui", "Mandato.")])
+
+    def test_solo_gli_ultimi(self):
+        storico = [v for i in range(9) for v in (("io", "domanda numero %d per te oggi" % i), ("faccia", "r%d" % i))]
+        self.assertEqual([t for _, t in self.dialogo(*storico, massimo=2)], ["domanda numero 8 per te oggi", "r8"])
+        self.assertEqual(self.dialogo(), [])
+
+
 if __name__ == "__main__":
     unittest.main()
