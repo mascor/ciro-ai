@@ -81,6 +81,7 @@ _cervello.conferma_calendario = lambda chiave: conferma_calendario(chiave)
 _cervello.nascondi = lambda chiave: nascondi(chiave)
 _cervello.riassunto_perso = lambda dal: frase_perso(dal)
 _cervello.materiale = lambda chiave: materiale_domanda(chiave)
+_cervello.numera = lambda: attese()
 _cervello_lock = threading.Lock()
 _kokoro = None
 _kokoro_lock = threading.Lock()
@@ -1408,6 +1409,11 @@ def giro_gruppo(voci, adesso=None):
     registra("avviso-orario", domande=len(chiavi))
 
 
+# «numero» di una frase che nomina piu' domande insieme: quando la voce la comincia, la pagina lo
+# dice a /api/sentita e le domande lette prima non contano piu' come «l'ultima sentita» (#128)
+NESSUNA_DOMANDA = 0
+
+
 def frase_gruppo(chiavi, voci):
     """Il messaggio da dire adesso con le domande ancora aperte (None se non ce ne sono piu')."""
     aperte = [v for v in voci if v.get("chiave") in chiavi]
@@ -1430,7 +1436,8 @@ def frase_gruppo(chiavi, voci):
         elenco += t(" e altre %d") % (len(aperte) - NOMINATE)
     frase = t("%d domande ti aspettano: %s. Per sentirne una, di' «domanda» e il numero.") % (len(aperte), elenco)
     _cervello.annota_avviso(None, frase, domanda=False)   # un «sì» adesso non va a nessuna
-    return {"testo": frase, "da": "raggruppate", "quando": time.time()}
+    _cervello.dimentica_sentite()
+    return {"testo": frase, "da": "raggruppate", "numero": NESSUNA_DOMANDA, "quando": time.time()}
 
 
 def giro_avvisi():
@@ -1528,8 +1535,9 @@ def filtra_coda(voci, attuali=None, adesso=None):
         frase = (t("Ci sono %d domande per te: da %s. Le trovi a sinistra; dimmi da quale parto.")
                  % (len(da_decidere), _elenco(progetti)))
         tenute = [v for v in tenute if v not in da_decidere] + [
-            {"testo": frase, "da": "riassunto", "quando": adesso}]
+            {"testo": frase, "da": "riassunto", "numero": NESSUNA_DOMANDA, "quando": adesso}]
         # una risposta breve adesso non deve andare a una domanda mai letta
+        _cervello.dimentica_sentite()
         _cervello.ultimo_detto = {"tipo": "avviso", "id": None, "ora": adesso}
         registra("coda-riassunta", testo=frase)
     return tenute
@@ -2097,7 +2105,7 @@ def riepilogo_se_serve(adesso=None):
     if not frasi:
         return None
     frase = " ".join(frasi)
-    _in_coda({"testo": frase, "da": "riepilogo"})
+    _in_coda(dict({"testo": frase, "da": "riepilogo"}, **({"numero": NESSUNA_DOMANDA} if ferme else {})))
     registra("riepilogo", testo=frase)
     return frase
 
@@ -2548,7 +2556,9 @@ class Gestore(BaseHTTPRequestHandler):
                 self._invia(200, json.dumps({"ok": True}))
             elif percorso == "/api/sentita":   # la voce comincia a leggere la domanda con questo numero
                 numero = json.loads(corpo or b"{}").get("numero")
-                if isinstance(numero, int):
+                if numero == NESSUNA_DOMANDA and numero is not False:
+                    _cervello.dimentica_sentite()
+                elif isinstance(numero, int):
                     _cervello.segna_sentita(numero)
                 self._invia(200, json.dumps({"ok": True}))
             elif percorso == "/api/consumi":

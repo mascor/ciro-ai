@@ -746,6 +746,7 @@ class Cervello:
         self.ultimo_detto = None
         self.sentite = []          # [(chiave, quando)]: domande lette davvero dalla voce, in ordine (#121)
         self.risposte_libere = {}  # chiave -> quando: risposte gia' mandate a domande del terminale
+        self.numera = None         # il server collega chi da' il numero alle domande appena arrivate (#128)
         self.materiale = None      # il server collega chiave -> messaggio intero di chi fa la domanda (#116)
         self.spiegata = None       # {"chiave", "ora", "testo"}: l'ultima domanda spiegata
         self.spiega_sospesa = 0    # «spiega» senza numero: quando ha chiesto quale
@@ -855,6 +856,7 @@ class Cervello:
         except posta.ErrorePosta as errore:
             return self._detto(testo_detto, t("Non riesco a mandarla: %s") % errore, False)
         self.domande_in_attesa.pop(scheda["id"], None)
+        self._risposta_data(scheda["id"])
         self.lettera_sospesa = None
         self.risposte_recenti[scheda["id"]] = (time.time(), scheda, scelta)
         self.sentito_per_risposta[scheda["id"]] = sentito or re.sub(
@@ -1012,7 +1014,7 @@ class Cervello:
             lettera_sospesa, self.lettera_sospesa = self.lettera_sospesa, None
             scheda = self._progetto_esatto(detto)
             if scheda:
-                return self._rispondi_lettera(scheda, lettera_sospesa, testo)
+                return self._rispondi_al_progetto(scheda, lettera_sospesa, testo)
 
         lettera = progetto = None
         trovata = LETTERA_RE.match(detto)
@@ -1049,7 +1051,7 @@ class Cervello:
             scheda = self._progetto_esatto(progetto)
             if scheda is None:
                 return None  # «e alla fine ...»: una frase, non una risposta
-            return self._rispondi_lettera(scheda, lettera, testo, ambigua=bool(trovata) and not era_numero,
+            return self._rispondi_al_progetto(scheda, lettera, testo, ambigua=bool(trovata) and not era_numero,
                                           conferma=da_confermare, alternativa=alternativa, sentito=detto_parole)
 
         if lettera not in ("si", "no") and not any(lettera in opzioni_per_voce(s)
@@ -1081,8 +1083,51 @@ class Cervello:
         """La voce ha cominciato a leggere questa domanda (lo dice la pagina). Un avviso solo messo
         in coda non conta: l'utente puo' non averlo ancora sentito (#121)."""
         voce = self.numeri.cerca(numero)
-        if voce:
+        if voce and not str(voce["chiave"]).startswith(("chat|", "calendario|")):
             self.sentite = [s for s in self.sentite if s[0] != voce["chiave"]][-4:] + [(voce["chiave"], time.time())]
+
+    def dimentica_sentite(self):
+        """Ciro ha nominato piu' domande insieme: un «sì» adesso non e' per una di prima (#128)."""
+        self.sentite = []
+        self.spiegata = None
+
+    def _richiama(self, voce):
+        """Ciro sta per dire questa domanda: da qui le risposte brevi sono per lei, e per
+        nessun'altra spiegata o rimasta in sospeso prima (#127)."""
+        self.numeri.segna_detta(voce["chiave"])
+        self.sentite = [(voce["chiave"], time.time())]
+        self.spiegata = None
+        self.lettera_sospesa = None
+        if voce.get("domanda_id"):
+            self.annunciate[voce["domanda_id"]] = time.time()
+            self.domanda_corrente = voce["domanda_id"]
+            self.ultimo_detto = {"tipo": "richiamata", "id": voce["domanda_id"], "ora": time.time()}
+        else:
+            self.ultimo_detto = {"tipo": "avviso", "id": voce.get("progetto"), "ora": time.time()}
+
+    def _prima_la_dico(self, voce):
+        """Una risposta va solo a una domanda che l'utente ha sentito o ha avuto davanti sullo
+        schermo (server.segna_viste, #115): altrimenti prima la dico."""
+        self._richiama(voce)
+        if not voce.get("numero"):
+            return "%s %s" % (t("Da %s: %s") % (voce.get("progetto") or "?", voce.get("frase") or "?"),
+                              t("Ripeti la risposta."))
+        return t("Prima te la dico. La %s: %s. Ripeti la risposta.") % (
+            modulo_numeri.parola(voce["numero"], lingua()), voce.get("frase") or voce.get("progetto") or "?")
+
+    def _mai_sentita(self, scheda):
+        """La voce di una domanda strutturata mai sentita ne' vista. None se si puo' rispondere."""
+        def cerca():
+            return next((v for v in self.numeri.elenco() if v.get("domanda_id") == scheda["id"]), None)
+        voce = cerca()
+        if scheda["id"] in self.annunciate or (voce and voce.get("detta")):
+            return None
+        if voce is None and self.numera:   # appena arrivata: il pannello non le ha ancora dato il numero
+            self.numera()
+            voce = cerca()
+        # senza numero (il file non si scrive) si legge comunque prima: nel dubbio non parte niente
+        return voce or {"chiave": scheda["id"], "domanda_id": scheda["id"], "progetto": scheda.get("progetto"),
+                        "frase": scheda.get("domanda") or scheda.get("oggetto")}
 
     # --------------------------------------------- «3 spiega» e silenzio (#116, #117)
     @staticmethod
@@ -1156,21 +1201,40 @@ class Cervello:
                 numero, voce.get("progetto") or "?"), False)
         if len(frase) > SPIEGAZIONE_MASSIMA:
             frase = frase[:SPIEGAZIONE_MASSIMA].rsplit(".", 1)[0] + "."
-        self.numeri.segna_detta(voce["chiave"])
-        self.sentite = [(voce["chiave"], time.time())]
+        self._richiama(voce)
         self.spiegata = {"chiave": voce["chiave"], "ora": time.time(), "testo": messaggio}
-        self.lettera_sospesa = None
-        if voce.get("domanda_id"):
-            self.domanda_corrente = voce["domanda_id"]
-            self.ultimo_detto = {"tipo": "richiamata", "id": voce["domanda_id"], "ora": time.time()}
-        else:
-            self.ultimo_detto = {"tipo": "avviso", "id": voce.get("progetto"), "ora": time.time()}
         return self._detto(testo, "%s %s" % (frase, t("Come rispondi alla %s?") % numero), False)
 
     def _appena_spiegata(self, aperte):
-        if not self.spiegata or time.time() - self.spiegata["ora"] > SPIEGATA_SECONDI:
+        chiave = self._chiave_spiegata()
+        return next((v for v in aperte if v["chiave"] == chiave), None)
+
+    def _chiave_spiegata(self):
+        """La domanda spiegata da poco, finche' la voce non ne legge un'altra."""
+        spiegata = self.spiegata
+        if not spiegata or time.time() - spiegata["ora"] > SPIEGATA_SECONDI or any(
+                chiave != spiegata["chiave"] and quando > spiegata["ora"] for chiave, quando in self.sentite):
             return None
-        return next((v for v in aperte if v["chiave"] == self.spiegata["chiave"]), None)
+        return spiegata["chiave"]
+
+    def _sentita_e_chiusa(self, aperte):
+        """L'ultima domanda spiegata o letta si e' chiusa nel frattempo: la risposta breve era
+        per lei, e non passa a un'altra (#127)."""
+        chiave, quando = self._chiave_spiegata(), (self.spiegata or {}).get("ora", 0)
+        if chiave is None and self.sentite and time.time() - self.sentite[-1][1] <= CORREZIONE_SECONDI:
+            chiave, quando = self.sentite[-1]
+        if chiave is None or self.risposte_libere.get(chiave, 0) >= quando or chiave in self.risposte_recenti:
+            return False   # niente di recente, o chiusa perche' l'utente ha risposto
+        return all(v["chiave"] != chiave for v in aperte)
+
+    def _risposta_data(self, chiave):
+        """La risposta a questa domanda e' partita. Un altro «sì» non passa a una letta prima di lei:
+        finche' la sessione non l'ha recepita, qui resta l'ultima («Già mandata»)."""
+        posto = next((i for i, s in enumerate(self.sentite) if s[0] == chiave), None)
+        if posto is not None:
+            self.sentite = self.sentite[posto:]
+        if self.spiegata and self.spiegata["chiave"] == chiave:
+            self.spiegata = None
 
     def _ultima_sentita(self, aperte):
         """L'ultima domanda letta a voce negli ultimi 2 minuti. None se ne e' appena cominciata
@@ -1201,6 +1265,10 @@ class Cervello:
             # una lettera vale solo se qualche domanda aperta ha delle opzioni: «ah» non e' una A
             if not any(v.get("domanda_id") or OPZIONI_NEL_TESTO_RE.search(v.get("testo") or "") for v in aperte):
                 return None
+        if self._sentita_e_chiusa(aperte):
+            self.dimentica_sentite()
+            self.lettera_sospesa = lettera
+            return self._detto(testo, "%s %s" % (t("Quella domanda è già chiusa."), self._quale_domanda()), False)
         voce = spiegata or self._ultima_sentita(aperte) or (aperte[0] if len(aperte) == 1 else None)
         if voce:
             if time.time() - self.risposte_libere.get(voce["chiave"], 0) <= CORREZIONE_SECONDI:
@@ -1286,7 +1354,7 @@ class Cervello:
             return None
         voce = self.numeri.cerca(numero)
         if not resto:
-            if self.lettera_sospesa and voce:   # dopo «Quale domanda?»: «la tre»
+            if self.lettera_sospesa and voce and not esplicita:   # dopo «Quale domanda?»: «la tre»
                 lettera, self.lettera_sospesa = self.lettera_sospesa, None
                 return self._rispondi_numerata(voce, lettera, testo, detto)
             if not esplicita:
@@ -1294,13 +1362,7 @@ class Cervello:
             if voce is None:
                 return self._detto(testo, self._non_ce(numero), False)
             # «domanda tre»: la ridice, e le risposte brevi vanno a lei
-            self.numeri.segna_detta(voce["chiave"])
-            self.sentite = [(voce["chiave"], time.time())]
-            if voce.get("domanda_id"):
-                self.domanda_corrente = voce["domanda_id"]
-                self.ultimo_detto = {"tipo": "richiamata", "id": voce["domanda_id"], "ora": time.time()}
-            else:
-                self.ultimo_detto = {"tipo": "avviso", "id": voce.get("progetto"), "ora": time.time()}
+            self._richiama(voce)
             return self._detto(testo, voce.get("frase") or voce.get("progetto") or "", False)
         if len(resto) != 1:
             return None   # una frase che comincia con un numero
@@ -1334,18 +1396,7 @@ class Cervello:
                 modulo_numeri.parola(voce["numero"], lingua()), modulo_numeri.parola(voce["numero"], lingua())),
                 False)
         if not voce.get("detta"):
-            # una risposta va solo a una domanda che l'utente ha sentito o ha avuto davanti
-            # sullo schermo (server.segna_viste, #115): altrimenti prima la dico
-            self.numeri.segna_detta(voce["chiave"])
-            self.sentite = [(voce["chiave"], time.time())]
-            if voce.get("domanda_id"):
-                self.domanda_corrente = voce["domanda_id"]
-                self.ultimo_detto = {"tipo": "richiamata", "id": voce["domanda_id"], "ora": time.time()}
-            else:
-                self.ultimo_detto = {"tipo": "avviso", "id": voce.get("progetto"), "ora": time.time()}
-            return self._detto(testo, t("Prima te la dico. La %s: %s. Ripeti la risposta.") % (
-                modulo_numeri.parola(voce["numero"], lingua()),
-                voce.get("frase") or voce.get("progetto") or "?"), False)
+            return self._detto(testo, self._prima_la_dico(voce), False)
         if voce.get("domanda_id"):
             scheda = self.domande_in_attesa.get(voce["domanda_id"])
             if scheda is None:
@@ -1362,6 +1413,7 @@ class Cervello:
         self.ultimo_detto = {"tipo": "mandato", "id": progetto, "ora": time.time()}
         mandato = esito == t("Mandato a %s.") % progetto
         if mandato:
+            self._risposta_data(voce["chiave"])
             self.risposte_libere[voce["chiave"]] = time.time()
             self.domande_aperte.pop(progetto, None)
             esito = t("Mandato a %s: %s.") % (progetto, detta)   # se e' sbagliato lo senti subito
@@ -1386,6 +1438,7 @@ class Cervello:
         except Exception as errore:  # noqa: BLE001
             frase = t("Non riesco a fare il punto: %s") % errore
         # le risposte brevi che seguono non vanno a una domanda indovinata
+        self.dimentica_sentite()
         self.ultimo_detto = {"tipo": "avviso", "id": None, "ora": adesso}
         return self._detto(testo, frase, False)
 
@@ -1465,6 +1518,9 @@ class Cervello:
     def _rispondi_lettera(self, scheda, lettera, testo, ambigua=False, conferma=False,
                           alternativa=None, sentito=None):
         self.lettera_sospesa = None
+        nuova = self._mai_sentita(scheda)
+        if nuova:
+            return self._detto(testo, self._prima_la_dico(nuova), False)
         opzioni = opzioni_per_voce(scheda)
         if conferma:   # un errore tipico di questa voce: conferma con l'ipotesi valida
             for candidata in (lettera, alternativa):
@@ -1496,6 +1552,20 @@ class Cervello:
             return self._detto(testo, t("Salvo: %s, deploy di prova, dopo %s. Confermi?")
                                % (scheda["progetto"], condizioni), False)
         return self._manda(scheda, lettera, testo, sentito=sentito)
+
+    def _rispondi_al_progetto(self, scheda, lettera, testo, sentito=None, **altro):
+        """«S per alpha»: se alpha ha piu' domande aperte, la risposta va all'ultima letta tra le
+        sue, anche se non e' strutturata; se non e' chiaro, chiede quale (#127)."""
+        sue = [v for v in self._domande_numerate() if v.get("progetto") == scheda.get("progetto")]
+        if len(sue) > 1:
+            letta = self._ultima_sentita(sue)
+            if letta is None:
+                self.lettera_sospesa = lettera
+                return self._detto(testo, self._quale_domanda(), False)
+            if not letta.get("domanda_id"):
+                return self._rispondi_numerata(letta, lettera, testo, sentito)
+            scheda = self.domande_in_attesa.get(letta["domanda_id"], scheda)
+        return self._rispondi_lettera(scheda, lettera, testo, sentito=sentito, **altro)
 
     def _domanda_aperta_di(self, progetto):
         """La domanda strutturata ancora senza risposta di un progetto, se c'e'."""
@@ -1539,6 +1609,7 @@ class Cervello:
             return t("Non sono riuscito a mandarlo: %s") % errore
         with self._lock:
             self.domande_in_attesa.pop(scheda["id"], None)
+        self._risposta_data(scheda["id"])
         self.risposte_recenti[scheda["id"]] = (time.time(), scheda, scelta)
         self.segna_decisione(scheda.get("progetto"))
         self.ultimo_detto = {"tipo": "mandato", "id": scheda["id"], "ora": time.time()}
@@ -1671,10 +1742,8 @@ class Cervello:
         return campi
 
     def _invia(self, azione):
-        if azione.get("tipo") == "decisione":
-            scheda = self._domanda_aperta_di(azione["a"])
-            if scheda:
-                return self._invia_strutturata(scheda, azione)
+        """Un messaggio di posta alla sessione. Non risponde mai a una domanda strutturata dello
+        stesso progetto (potrebbe essere un permesso): quella la sceglie chi chiama (#127)."""
         comando = [
             sys.executable, str(POSTA_SCRIPT), "invia",
             "--da", CASSELLA,
@@ -1875,6 +1944,30 @@ class Cervello:
         if azione:
             casella = trova_casella(azione["a"])
             strutturata = casella and azione["tipo"] == "decisione" and self._domanda_aperta_di(casella)
+            aperte = self._domande_numerate()
+            sue = [v for v in aperte if v.get("progetto") == casella]
+            letta = self._ultima_sentita(aperte)
+            # il modello propone solo un progetto: se l'utente ne ha nominato un altro, o ha appena
+            # sentito la domanda di un altro, la risposta non e' per questo (#127)
+            altrove = not self._nomina(casella, testo) and (
+                any(self._nomina(v.get("progetto"), testo) for v in aperte if v.get("progetto") != casella)
+                or (letta is not None and letta.get("progetto") != casella) or self._sentita_e_chiusa(aperte))
+            if strutturata:
+                sua = self._ultima_sentita(sue)
+                if altrove or (len(sue) > 1 and sua is None):
+                    self.azione_in_attesa = None
+                    domanda = "%s %s" % (self._quale_domanda(),
+                                         t("Di' «domanda» e il numero, poi ripeti la risposta."))
+                    self.storico.append(("faccia", domanda))
+                    return {"risposta": domanda, "azione": None, "mandato": False}
+                if sua:
+                    strutturata = self.domande_in_attesa.get(sua.get("domanda_id"))
+            nuova = self._mai_sentita(strutturata) if strutturata else None
+            if nuova:
+                self.azione_in_attesa = None
+                domanda = self._prima_la_dico(nuova)
+                self.storico.append(("faccia", domanda))
+                return {"risposta": domanda, "azione": None, "mandato": False}
             if strutturata:
                 # risposta a una domanda strutturata aperta: parte subito, senza «Confermi?»,
                 # solo se la lettera e' nelle parole dell'utente (altrimenti Ciro la chiede)
@@ -1893,13 +1986,12 @@ class Cervello:
                     self.storico.append(("faccia", domanda))
                     return {"risposta": domanda, "azione": None, "mandato": False}
                 azione = dict(azione, scelta=detta, testo=testo)   # la nota e' la sua, parola per parola
-                esito = self._invia(azione)
+                esito = self._invia_strutturata(strutturata, azione)
                 self.storico.append(("faccia", esito))
                 return {"risposta": esito, "azione": azione, "mandato": esito.startswith(t("Mandato"))}
-            aperte = self._domande_numerate()
-            appena_letta = (self._ultima_sentita(aperte) or {}).get("progetto") == casella
+            appena_letta = (letta or {}).get("progetto") == casella
             altre = {v.get("progetto") for v in aperte} | set(self.domande_aperte)
-            if (casella and azione["tipo"] == "decisione" and casella in self.domande_aperte
+            if (casella and azione["tipo"] == "decisione" and casella in self.domande_aperte and not altrove
                     and (altre == {casella} or self._nomina(casella, testo) or appena_letta)):
                 # risposta a una domanda che Ciro gli ha appena riportato: parte subito,
                 # con le sue parole (non quelle del modello)
@@ -1907,6 +1999,10 @@ class Cervello:
                 self.azione_in_attesa = None
                 azione = dict(azione, a=casella, testo="%s (risposta di %s, detta a Ciro)" % (testo, NOME_UTENTE))
                 esito = self._invia(azione)
+                libera = letta if appena_letta else sue[0] if len(sue) == 1 else None
+                if libera and esito.startswith(t("Mandato")):
+                    self._risposta_data(libera["chiave"])
+                    self.risposte_libere[libera["chiave"]] = time.time()
                 if esito.startswith("Non sono riuscito") or "mand" not in risposta.lower():
                     risposta = esito  # errore o risposta muta: dico l'esito vero
                 self.storico.append(("faccia", risposta))
