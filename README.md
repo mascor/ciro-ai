@@ -12,7 +12,7 @@ preferences; the answer path ("A", "yes", "B for ironworks") never waits for a m
 
 ![Ciro with three sessions, one waiting for an answer](docs/preview.png)
 
-*Demo data: usage on the left, Ciro in the centre, the open sessions on the right.*
+*Demo data: Ciro and the open sessions on the left, everything that waits for you on the right.*
 
 ---
 
@@ -36,15 +36,15 @@ Ciro removes that friction:
 
 ## What you see
 
-The page has three columns:
+Most of the page (about 70%) is for what needs you:
 
-| Left column | Centre | Right column |
-|---|---|---|
-| **How much is left**: usage of your Claude accounts, OpenCode Go and DeepSeek credit | Ciro's face: it moves its mouth with the real audio, sleeps when switched off, and shows subtitles of what you said and what it says | **Sessions**: one card per open Claude Code session, titled `owner/repository`, with its state, how long it has been in that state and a one-line summary |
-| **Waiting for you**: red calendar appointments first (closest first, with a «Lo gestisco» button), then the questions that need your answer, oldest first | | Sessions waiting for you go first, with an amber background and a slowly "breathing" border; same owner, same colour |
+| Left column | Main area: **Waiting for you** |
+|---|---|
+| Ciro's face: it moves its mouth with the real audio, sleeps when switched off, and shows subtitles of what you said and what it says | Red calendar appointments first (closest first, with a «Lo gestisco» button), then the questions of the sessions, oldest first, with a button for each option |
+| **Sessions**: one card per open Claude Code session, titled `owner/repository`, with its state, how long it has been in that state and a one-line summary. Sessions waiting for you go first, with an amber background and a slowly "breathing" border; same owner, same colour | Google Chat in a second column, one card per account, urgent messages on top. On a narrower window the two columns become one |
 
-The right column always fits on screen: with many sessions it shortens the summaries and
-then reduces the text size instead of scrolling.
+The sessions always fit on screen: with many of them the summaries get shorter and then the
+text gets smaller. «Waiting for you» scrolls instead, so its text stays large.
 
 ---
 
@@ -129,10 +129,11 @@ The repository has three parts:
 - **`stato/scripts/claude_stato.py`** — reads the local files Claude Code already writes
   (`~/.claude/sessions`, `~/.claude/projects`) to know which sessions are open, working or
   waiting. No tokens, no network.
-- **`ciro/estensione-chrome/`** — "Ciro Agente", the optional Chrome extension: Ciro's eyes in the browser. It reads your usage on claude.ai,
-  OpenCode Go and DeepSeek from the pages where you are already logged in.
+- **`ciro/estensione-chrome/`** — "Ciro Agente", the optional Chrome extension: Ciro's eyes in the browser. It reads Google Chat and Google
+  Calendar from the pages where you are already logged in. It also still collects your usage on
+  claude.ai, OpenCode Go and DeepSeek, which the page no longer shows.
 - **`ciro/barra-stato.py`** — optional Claude Code status line that saves the official usage
-  limits for the left panel.
+  limits (no longer shown in the page).
 
 ---
 
@@ -262,13 +263,8 @@ The first answer takes a few seconds while the voice and speech models load; aft
 
 ### 8. Optional
 
-- **Usage panel**: load `ciro/estensione-chrome/` in every Chrome profile
-  (`chrome://extensions` → Developer mode → Load unpacked), and set
-  `ciro/barra-stato.py` as the Claude Code `statusLine` in `~/.claude/settings.json`.
-  The claude.ai usage is read in the background every few minutes, so its usage page does not
-  need to stay open; the OpenCode Go and DeepSeek readings still come from their open tab.
-- **Account names**: `~/.config/faccia/nomi-account.json` maps an email to a short name,
-  e.g. `{"me@example.com": "Personal"}`.
+- **Chrome extension** (Google Chat and Google Calendar): load `ciro/estensione-chrome/` in
+  every Chrome profile (`chrome://extensions` → Developer mode → Load unpacked).
 
 ---
 

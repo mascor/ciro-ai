@@ -238,17 +238,19 @@
     <span class="sogno" style="--x:72%;--y:58%;--d:5s">✦</span>
   </div>
 
-  <!-- 19/11/2026: a destra (colonna larga) quello che aspetta te; a sinistra lo stato: sessioni e account -->
+  <!-- 14/12/2026 (issue #98): «Ti aspettano» occupa quasi tutta la pagina, in due colonne
+       (domande delle sessioni | Chat e calendario). A sinistra Ciro piccolo e sotto le sessioni. -->
   <aside id="pannello">
     <h2><span data-t="Ti aspettano">Ti aspettano</span> <span id="conta-attese"></span></h2>
-    <ul id="pannello-attese"><li class="vuoto" data-t="nessuno">nessuno</li></ul>
+    <div id="pannello-attese">
+      <ul id="attese-domande"><li class="vuoto" data-t="nessuno">nessuno</li></ul>
+      <ul id="attese-chat"></ul>
+    </div>
   </aside>
 
   <aside id="pannello-destra">
     <h2><span data-t="Sessioni">Sessioni</span> <span id="conta-sessioni"></span></h2>
     <ul id="pannello-sessioni"><li class="vuoto" data-t="nessuna sessione aperta">nessuna sessione aperta</li></ul>
-    <h2 class="secondo" data-t="Quanto ti resta">Quanto ti resta</h2>
-    <div id="pannello-consumi"><p class="vuoto">—</p></div>
   </aside>
 
   <div id="comandi-alto">
