@@ -663,6 +663,8 @@ class TestSorveglia(BasePosta):
         return percorso
 
     def test_avvisa_una_sola_volta_e_raggruppa(self):
+        self.addCleanup(setattr, posta, "_adesso", posta._adesso)
+        posta._adesso = lambda: datetime(2026, 11, 17, 10, 0, 0).astimezone()
         self.prepara("Notizia normale", "tutto tranquillo", da="echo")
         self.prepara("Bloccato", "serve una mano", urgente=True, da="sessione")
         self.prepara("Scegli fra A e B", "dimmi tu", tipo="decisione",
@@ -727,6 +729,8 @@ class TestSorveglia(BasePosta):
         self.assertEqual(len(stato), 2)
 
     def test_tre_messaggi_con_urgente_usa_la_frase_piu_importante(self):
+        self.addCleanup(setattr, posta, "_adesso", posta._adesso)
+        posta._adesso = lambda: datetime(2026, 11, 17, 10, 0, 0).astimezone()
         self.prepara("Chiede una decisione", tipo="decisione", da="echo")
         self.prepara("Serve l'accesso", azione="accesso", da="sessione")
         self.prepara("Solo una notizia", da="alpha-bot")
