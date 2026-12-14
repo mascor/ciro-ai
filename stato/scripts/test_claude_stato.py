@@ -1154,6 +1154,42 @@ class TestTurnoFinito(BaseTemporanea):
         self.assertTrue(pronta["turno_finito"])
         self.assertEqual(pronta["stato"], "ferma")
 
+    # issue #101: the idle compaction adds a "user" summary after the end of the turn
+    def _compattazione(self):
+        return [evento_system("compact_boundary"),
+                {"type": "user", "isCompactSummary": True, "timestamp": "2026-11-17T10:14:00.000Z",
+                 "message": {"role": "user", "content": "This session is being continued..."}},
+                evento_system("informational")]
+
+    def test_compattazione_a_turno_finito_aspetta_ancora(self):
+        pronta = self._pronta("shell", [
+            evento_assistente(ATTESA_PER_UTENTE), evento_system("turn_duration"),
+            evento_system("away_summary"), *self._compattazione()])
+        self.assertTrue(pronta["turno_finito"])
+        self.assertEqual(pronta["stato"], "ferma")
+        self.assertTrue(pronta["aspetta_utente"])
+        # waiting since the end of the turn (09:19:20Z), not since the compaction
+        fine = cs._iso_ms("2026-11-17T09:19:20.000Z")
+        self.assertEqual(pronta["da_secondi"], (ADESSO_MS - fine) // 1000)
+
+    def test_compattazione_a_meta_turno_lavora(self):
+        pronta = self._pronta("shell", [
+            evento_assistente(ATTESA_PER_UTENTE), evento_system("turn_duration"),
+            evento_tool_use(), evento_tool_result(), *self._compattazione()])
+        self.assertFalse(pronta["turno_finito"])
+        self.assertEqual(pronta["stato"], "comando in corso")
+
+    def test_messaggio_dopo_la_compattazione_lavora(self):
+        pronta = self._pronta("shell", [
+            evento_assistente(ATTESA_PER_UTENTE), evento_system("turn_duration"), *self._compattazione(),
+            {"type": "user", "message": {"role": "user", "content": "Vai avanti"}}])
+        self.assertFalse(pronta["turno_finito"])
+        self.assertFalse(pronta["aspetta_utente"])
+
+    def test_senza_compattazione_vale_l_ora_dello_stato(self):
+        pronta = self._pronta("shell", [evento_assistente(ATTESA_PER_UTENTE), evento_system("turn_duration")])
+        self.assertEqual(pronta["da_secondi"], 0)
+
     def test_leggi_coda_conversazione_una_sola_lettura(self):
         self.scrivi_jsonl("turno-2", [evento_assistente("Testo vero"),
                                       evento_system("turn_duration")])

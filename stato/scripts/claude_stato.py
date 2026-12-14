@@ -18,6 +18,7 @@ import re
 import subprocess
 import sys
 import time
+from datetime import datetime
 
 SESSIONI_DIR = os.path.expanduser("~/.claude/sessions")
 PROJECTS_DIR = os.path.expanduser("~/.claude/projects")
@@ -118,6 +119,15 @@ def formatta_durata(secondi):
         return "%d h" % ore
     giorni = ore // 24
     return "%d g" % giorni
+
+
+def _iso_ms(testo):
+    """Millisecondi epoch da una data ISO con fuso ("2026-11-17T09:19:20.000Z"); 0 se non valida."""
+    try:
+        data = datetime.fromisoformat(str(testo).replace("Z", "+00:00"))
+    except ValueError:
+        return 0
+    return int(data.timestamp() * 1000) if data.tzinfo else 0
 
 
 def ms_a_iso(ms):
@@ -334,7 +344,12 @@ def _testo_evento_assistente(evento):
 
 
 def leggi_coda_conversazione(projects_dir, session_id):
-    """(ultimo testo assistant, turno_finito) leggendo la coda una sola volta.
+    """(ultimo testo assistant, turno_finito): vedi leggi_fine_turno."""
+    return leggi_fine_turno(projects_dir, session_id)[:2]
+
+
+def leggi_fine_turno(projects_dir, session_id):
+    """(ultimo testo assistant, turno_finito, fine_ms) leggendo la coda una sola volta.
 
     Il campo "status" di Claude Code resta "shell" anche quando il turno e'
     finito (per esempio mentre in background gira "posta.py attendi").
@@ -342,12 +357,20 @@ def leggi_coda_conversazione(projects_dir, session_id):
     eventi "user"/"assistant" e i system "turn_duration", l'ultimo e' proprio
     un "turn_duration". Gli altri eventi (attachment, api-request, ...) non
     contano. Senza nessun "turn_duration" nella coda il turno non e' finito.
+
+    Dopo circa un'ora di pausa Claude Code compatta da solo la conversazione e
+    scrive il riassunto come evento "user" (isCompactSummary): non e' un
+    messaggio dell'utente e non riapre il turno (issue #101). La compattazione
+    aggiorna pero' l'ora dello stato: in quel caso fine_ms e' la fine vera del
+    turno, altrimenti 0.
     """
     percorso = trova_jsonl(projects_dir, session_id)
     if not percorso:
-        return "", False
+        return "", False, 0
     ultimo_testo = ""
     ultimo_segno = None
+    fine_ms = 0
+    compattata = False
     for riga in leggi_coda(percorso):
         try:
             evento = json.loads(riga.decode("utf-8", "replace"))
@@ -362,10 +385,16 @@ def leggi_coda_conversazione(projects_dir, session_id):
             if testo:
                 ultimo_testo = testo
         elif tipo == "user":
-            ultimo_segno = tipo
+            if evento.get("isCompactSummary"):
+                compattata = True
+            else:
+                ultimo_segno = tipo
         elif tipo == "system" and evento.get("subtype") == "turn_duration":
             ultimo_segno = "turn_duration"
-    return ultimo_testo, ultimo_segno == "turn_duration"
+            fine_ms = _iso_ms(evento.get("timestamp"))
+            compattata = False
+    finito = ultimo_segno == "turn_duration"
+    return ultimo_testo, finito, fine_ms if finito and compattata else 0
 
 
 def ultimo_testo_assistente(projects_dir, session_id):
@@ -564,8 +593,9 @@ def costruisci_sessione(sessione, projects_dir, adesso_ms=None, nomi_utente=None
     # capire se il turno e' finito (il campo status puo' restare "shell").
     testo = ""
     turno_finito = False
+    fine_turno = 0
     if viva:
-        testo, turno_finito = leggi_coda_conversazione(
+        testo, turno_finito, fine_turno = leggi_fine_turno(
             projects_dir, sessione.get("session_id") or "")
 
     stato_vero = stato_effettivo(stato_grezzo, turno_finito) if viva else stato_grezzo
@@ -575,6 +605,8 @@ def costruisci_sessione(sessione, projects_dir, adesso_ms=None, nomi_utente=None
         stato = stato_leggibile(stato_vero)
 
     iniziato = _timestamp_ms(sessione.get("status_updated_at"))
+    if iniziato and fine_turno and stato_vero == "idle":
+        iniziato = min(iniziato, fine_turno)   # ferma da prima della compattazione
     da_secondi = max(0, (adesso_ms - iniziato) // 1000) if iniziato else 0
     aperta_secondi = 0
     aperto = _timestamp_ms(sessione.get("started_at"))
