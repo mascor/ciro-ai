@@ -1302,7 +1302,7 @@ function disegnaAttese(elenco) {
 // Testo grande quanto permette lo schermo (anche una TV vista da lontano): si riduce
 // solo se serve a far entrare tutte le voci; sotto il minimo la colonna scorre.
 function adattaAttese() {
-  const massimo = Math.max(17, Math.min(32, Math.round(innerWidth * 0.0126)));
+  const massimo = Math.max(16, Math.min(28, Math.round(innerWidth * 0.0105)));   // #124: il posto va a Ciro
   const minimo = Math.max(15, Math.round(innerWidth * 0.0084));
   const prove = [[massimo, 5]];
   for (let px = massimo - 1; px >= minimo; px--) prove.push([px, 3]);

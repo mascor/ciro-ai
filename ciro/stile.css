@@ -1020,8 +1020,8 @@ button {
   :root, #scena {      /* anche :root: il campo per scrivere sta fuori dalla scena */
     --fascia: clamp(330px, 34vw, 700px);
     --destra: calc(100vw - var(--fascia));
-    --ciro: clamp(104px, 15vh, 200px);          /* altezza (e larghezza) della figura */
-    --zona-ciro: clamp(190px, 26vh, 340px);     /* figura, stato, messaggi e campo, in basso */
+    --ciro: clamp(104px, 20vh, 260px);          /* altezza (e larghezza) della figura */
+    --zona-ciro: clamp(200px, 36vh, 470px);     /* figura, stato, messaggi e campo, in basso */
     --campo: clamp(38px, 4.6vh, 56px);          /* altezza del campo per scrivere */
     --centro-ciro: calc(100vw - var(--ciro) / 2 - 30px);
     --accanto-ciro: calc(var(--ciro) + 64px);   /* margine destro di messaggi e campo */
@@ -1216,6 +1216,7 @@ button {
 
 /* finestra non molto larga: «Ti aspettano» in una colonna sola che scorre */
 @media (min-width: 861px) and (max-width: 1180px) {
+  :root, #scena { --ciro: clamp(104px, 17vh, 200px); --zona-ciro: clamp(200px, 31vh, 400px); }
   #pannello-attese { display: block; overflow-y: auto; scrollbar-width: thin; }
   #pannello-attese > ul { overflow: visible; }
   #pannello-attese > ul + ul { margin-top: 14px; }
