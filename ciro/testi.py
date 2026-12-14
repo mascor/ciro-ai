@@ -69,6 +69,7 @@ EN = {
     "Non sono riuscito a mandarlo: %s": "I couldn't send it: %s",
     "Mandato a %s: %s, %s.": "Sent to %s: %s, %s.",
     "Mandato a %s.": "Sent to %s.",
+    "Mandato a %s: %s.": "Sent to %s: %s.",
     "Ci sto mettendo troppo. Riprova tra un momento.": "I'm taking too long. Try again in a moment.",
     "Il cervello non risponde: %s": "The brain is not answering: %s",
     "Non ho una risposta.": "I have no answer.",
