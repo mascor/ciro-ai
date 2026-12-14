@@ -992,17 +992,21 @@ button {
 
 /* ------------------------------------------------------------------
    14/12/2026 (issue #98): «Ti aspettano» è la parte principale della pagina.
-   Colonna sinistra (--fascia): le sessioni e, dal #107, in basso Ciro piccolo con
-   accanto gli ultimi messaggi. Tutto il resto della larghezza (--destra) è «Ti aspettano»,
-   in due colonne: domande delle sessioni | Google Chat. Sotto 861 px valgono
+   Colonna sinistra (--fascia): le sessioni. Tutto il resto della larghezza (--destra) è
+   «Ti aspettano», in due colonne: domande delle sessioni | Google Chat; dal #109, sotto,
+   il riquadro di Ciro: gli ultimi messaggi, il campo per scrivergli e lui nell'angolo. Sotto 861 px valgono
    le regole della pagina stretta più in alto. */
 @media (min-width: 861px) {
-  #scena {
+  :root, #scena {      /* anche :root: il campo per scrivere sta fuori dalla scena */
     --fascia: clamp(330px, 34vw, 700px);
     --destra: calc(100vw - var(--fascia));
     --ciro: clamp(104px, 15vh, 200px);          /* altezza (e larghezza) della figura */
-    --zona-ciro: clamp(176px, 26vh, 340px);     /* figura, stato e ultimi messaggi, in basso */
-    --centro-ciro: calc(var(--ciro) / 2 + 22px);
+    --zona-ciro: clamp(190px, 26vh, 340px);     /* figura, stato, messaggi e campo, in basso */
+    --campo: clamp(38px, 4.6vh, 56px);          /* altezza del campo per scrivere */
+    --centro-ciro: calc(100vw - var(--ciro) / 2 - 30px);
+    --accanto-ciro: calc(var(--ciro) + 64px);   /* margine destro di messaggi e campo */
+  }
+  #scena {
     padding: 0;
     background:
       radial-gradient(calc(var(--ciro) * 1.6) var(--zona-ciro) at var(--centro-ciro) calc(100% - var(--zona-ciro) / 2), #16294a 0%, transparent 75%),
@@ -1027,10 +1031,9 @@ button {
   #scena::before {
     content: "";
     position: absolute;
-    left: 0; bottom: 0;
-    width: var(--fascia);
+    right: 0; bottom: 0;
+    width: var(--destra);
     height: var(--zona-ciro);
-    border-right: 1px solid rgba(255, 255, 255, .08);
     border-top: 3px solid rgba(255, 255, 255, .16);
     transition: border-color .3s ease, box-shadow .3s ease;
     pointer-events: none;
@@ -1058,17 +1061,22 @@ button {
     font-size: 13px;
     letter-spacing: .06em;
   }
-  /* gli ultimi messaggi tra te e Ciro: il più nuovo in basso, i tuoi a destra */
+  /* gli ultimi messaggi tra te e Ciro: il più nuovo in basso, i suoi dalla sua parte */
   #sottotitoli {
     top: auto;
-    bottom: 10px;
-    left: calc(var(--centro-ciro) + var(--ciro) / 2 + 26px);
+    bottom: calc(var(--campo) + 20px);
+    left: calc(var(--fascia) + 28px);
+    right: var(--accanto-ciro);
     transform: none;
     width: auto;
-    right: calc(var(--destra) + 14px);
-    height: calc(var(--zona-ciro) - 24px);
+    height: calc(var(--zona-ciro) - var(--campo) - 32px);
     gap: 6px;
-    overflow: hidden;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    overscroll-behavior: contain;
+    padding-top: 18px;
+    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 18px);
+    mask-image: linear-gradient(to bottom, transparent, #000 18px);
     pointer-events: auto;
   }
   #sottotitoli p {
@@ -1076,22 +1084,52 @@ button {
     max-width: 94%;
     padding: .3em .65em;
     border-radius: .6em;
-    -webkit-line-clamp: 3;
+    display: block;             /* la risposta si legge per intero, scorrendo */
+    overflow: visible;
+    overflow-wrap: anywhere;
+    user-select: text;
     color: #fff;
   }
   #sottotitoli p:first-child { margin-top: auto; }
-  #sottotitoli p.lui { align-self: flex-start; background: #352d63; }
-  #sottotitoli p.io { align-self: flex-end; background: #11505e; }
+  #sottotitoli p.lui { align-self: flex-end; background: #352d63; }
+  #sottotitoli p.io { align-self: flex-start; background: #11505e; }
   #sottotitoli p.lui b { color: #cfc7ff; }
   #sottotitoli p.io b { color: #8ff0fd; }
   #sottotitoli b { font-size: .72em; }
-  #sogni { left: 0; right: auto; width: calc(var(--ciro) + 44px); height: var(--zona-ciro); top: auto; bottom: 0; }
+
+  /* il campo per scrivere a Ciro sta nel suo riquadro, sempre visibile (issue #109) */
+  #apri-chat, #chat header, #chat-lista { display: none; }
+  #chat {
+    z-index: 31;                /* si scrive anche dalla schermata iniziale */
+    left: calc(var(--fascia) + 28px);
+    right: var(--accanto-ciro);
+    bottom: 12px;
+    width: auto;
+    height: var(--campo);
+    overflow: visible;
+    opacity: 1;
+    transform: none;
+    transition: none;
+    pointer-events: auto;
+    background: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+  #chat-form { flex: 1; min-height: 0; padding: 0; border: 0; }
+  #chat-testo { min-width: 0; padding: 0 .8em; font-size: clamp(15px, 1vw, 22px); color: #fff; background: #1d2b42; border: 2px solid #64778c; }
+  #chat-testo::placeholder { color: #a9bacb; }
+  #chat-testo:focus { border-color: var(--ciano); }
+  #chat-form button { font-size: clamp(14px, .9vw, 20px); padding: 0 1.2em; color: #06131b; background: var(--ciano); }
+  #chat-form button:hover { background: #a5f3fc; }
+  #sogni { left: auto; right: 0; width: calc(var(--ciro) + 60px); height: var(--zona-ciro); top: auto; bottom: 0; }
   .sogno { font-size: 18px; }
 
-  /* sessioni: dall'alto fino alla zona di Ciro */
+  /* sessioni: tutta la colonna */
   #pannello-destra {
     top: 0;
-    bottom: var(--zona-ciro);
+    bottom: 0;
     width: var(--fascia);
     padding-top: 16px;
     padding-bottom: 14px;
@@ -1099,10 +1137,12 @@ button {
     background: rgba(8, 14, 26, .5);
   }
 
-  /* «Ti aspettano»: tutto il resto della pagina */
+  /* «Ti aspettano»: il resto della pagina, fino al riquadro di Ciro */
   #pannello {
     width: var(--destra);
-    padding: 22px 28px 20px;
+    height: auto;
+    bottom: var(--zona-ciro);
+    padding: 22px 28px 10px;
     background: linear-gradient(180deg, rgba(14, 22, 38, .9), rgba(9, 15, 27, .8));
   }
   #pannello > h2 {
@@ -1135,7 +1175,6 @@ button {
     scrollbar-width: thin;
   }
   #pannello-attese > ul:empty { display: none; }
-  #pannello-attese > ul:last-child { padding-bottom: 64px; }   /* il pulsante «A» della chat scritta */
 
   /* voci più grandi e leggibili per intero */
   .attesa { padding: 14px 16px; margin-bottom: 12px; border-left-width: 4px; }
