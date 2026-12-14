@@ -1314,12 +1314,15 @@ function disegnaDomande(elenco, tinta) {
     if (tinta) riga.style.setProperty("--tinta", tinta);
     const diChat = attesa.tipo === "chat";
     const diCalendario = attesa.tipo === "calendario";
+    // issue #113: un appuntamento rosso sta tutto su una riga, con il pulsante a destra
+    const unaRiga = diCalendario && !attesa.non_aggiornato;
     riga.className = "attesa " + (attesa.tipo === "domanda" ? "" : diCalendario ? "calendario"
       : diChat ? "chat" : "posta") +
-      (diChat && attesa.urgente ? " urgente" : "") +
+      (diChat && attesa.urgente ? " urgente" : "") + (unaRiga ? " una-riga" : "") +
       (diChat || diCalendario ? "" : " lampeggia");   // issue #50: una sessione ti aspetta
     riga.title = diChat ? (attesa.motivo || attesa.testo || "")
-      : (attesa.testo ? attesa.testo + "\n" : "") + (diCalendario ? "" : T("Clicca per rispondere a %s", attesa.progetto));
+      : (attesa.testo ? attesa.testo + "\n" : "") + (unaRiga ? [attesa.account, attesa.calendario].filter(Boolean).join(" · ")
+        : diCalendario ? "" : T("Clicca per rispondere a %s", attesa.progetto));
     const testa = document.createElement("div");
     testa.className = "attesa-testa";
     const progetto = document.createElement("b");
@@ -1340,19 +1343,21 @@ function disegnaDomande(elenco, tinta) {
     const quando = document.createElement("span");
     // la casella intera: con piu' profili si capisce dove e' arrivato
     const dove = diChat ? "Chat " + String(attesa.account || "") : T(attesa.tipo);
-    quando.textContent = diCalendario
-      ? [attesa.account, attesa.calendario, attesa.non_aggiornato ? "" : T("tra %s min", attesa.minuti)]
-        .filter(Boolean).join(" · ")
+    quando.textContent = unaRiga ? T("tra %s min", attesa.minuti) : diCalendario
+      ? [attesa.account, attesa.calendario].filter(Boolean).join(" · ")
       : `${dove} · ${testoAttesa(attesa.secondi)}`;
-    if (attesa.chiave) quando.appendChild(bottoneChiudi(attesa));
-    testa.append(progetto, quando);
     const testo = document.createElement("p");
     testo.textContent = attesa.testo_breve || attesa.testo;
-    riga.append(testa, testo);
+    if (unaRiga) {
+      testa.append(progetto, testo, quando);
+      riga.append(testa);
+    } else {
+      if (attesa.chiave) quando.appendChild(bottoneChiudi(attesa));
+      testa.append(progetto, quando);
+      riga.append(testa, testo);
+    }
     // appuntamento rosso: «Lo gestisco» ferma gli avvisi di quell'evento (#29)
-    if (diCalendario && !attesa.non_aggiornato && attesa.calendario_id) {
-      const pulsanti = document.createElement("div");
-      pulsanti.className = "opzioni";
+    if (unaRiga && attesa.calendario_id) {
       const pulsante = document.createElement("button");
       pulsante.type = "button";
       pulsante.textContent = T("Lo gestisco");
@@ -1365,9 +1370,9 @@ function disegnaDomande(elenco, tinta) {
           riga.remove();
         } catch (errore) { pulsante.disabled = false; }
       });
-      pulsanti.appendChild(pulsante);
-      riga.appendChild(pulsanti);
+      testa.appendChild(pulsante);
     }
+    if (unaRiga && attesa.chiave) testa.appendChild(bottoneChiudi(attesa));
     // domanda strutturata: un pulsante per opzione, la risposta parte subito
     const opzioni = Object.entries(attesa.opzioni || {});
     if (attesa.domanda_id && opzioni.length) {

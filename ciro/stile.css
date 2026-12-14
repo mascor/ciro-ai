@@ -869,6 +869,25 @@ button {
 .attesa.chat { border-left-color: #5aa9e6; cursor: default; }
 .attesa.calendario { border-left-color: #e8453c; background: rgba(232, 69, 60, .12); cursor: default; }
 .attesa.chat.urgente { border-left-color: #f0606a; background: rgba(240, 96, 106, .10); }
+/* appuntamento rosso su una riga (issue #113): ora, titolo, tra quanto, pulsante, × */
+.una-riga .attesa-testa { align-items: center; }
+.una-riga .attesa-testa b, .una-riga .attesa-testa button { flex-shrink: 0; }
+.una-riga .attesa-testa p { flex: 1 1 0; min-width: 0; margin: 0; display: block; white-space: nowrap; text-overflow: ellipsis; }
+.una-riga .attesa-testa button:not(.chiudi-voce) {
+  padding: 3px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: #15100a;
+  color: #fff;
+  font: inherit;
+  font-size: .85em;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.una-riga .attesa-testa button:not(.chiudi-voce):hover { background: #3a2a1c; }
+.una-riga .attesa-testa button:disabled { opacity: .4; cursor: default; }
+.una-riga .chiudi-voce { margin-left: 0; }
 
 
 /* ------------------------------------------------------------------
@@ -1327,6 +1346,9 @@ button {
     background: #1d2b42;
   }
   .attesa.calendario { --barra: #ff6b5e; }
+  .attesa.una-riga { margin-bottom: .3em; }
+  .una-riga .attesa-testa { gap: .7em; }
+  .una-riga .attesa-testa p { margin: 0; color: #15100a; font-weight: 700; }
   .attesa:hover { background: #2a3c5a; }
   .attesa-testa {
     padding: .22em .6em;
