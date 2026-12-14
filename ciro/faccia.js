@@ -23,7 +23,6 @@ const apriChat = document.getElementById("apri-chat");
 const chiudiChat = document.getElementById("chiudi-chat");
 const interruttore = document.getElementById("interruttore");
 const interruttoreTesto = document.getElementById("interruttore-testo");
-const pannelloConsumi = document.getElementById("pannello-consumi");
 
 // ------------------------------------------------ una sola pagina di Ciro
 // Due schede aperte ascoltano lo stesso microfono e parlano tutte e due: si
@@ -920,15 +919,22 @@ controllaVersione();
   window.addEventListener("keydown", sblocca, { once: true });
 })();
 
-// Il mouse sposta lo sguardo: la faccia sembra viva.
+// Il mouse sposta lo sguardo: la faccia sembra viva. Dal 14/12/2026 (#98) Ciro sta
+// in alto a sinistra: lo sguardo parte dal centro della faccia, non della finestra.
+const figuraCiro = document.getElementById("faccia");
 window.addEventListener("mousemove", (evento) => {
-  const x = (evento.clientX / window.innerWidth - 0.5) * 8;
-  const y = (evento.clientY / window.innerHeight - 0.5) * 6;
+  const r = figuraCiro.getBoundingClientRect();
+  const x = (evento.clientX - (r.left + r.width / 2)) / window.innerWidth * 10;
+  const y = (evento.clientY - (r.top + r.height * 0.45)) / window.innerHeight * 7;
   sguardoBersaglio = { x: Math.max(-4, Math.min(4, x)), y: Math.max(-3, Math.min(3, y)) };
 });
 
 // ------------------------------------------------------------ pannello laterale
-const pannelloAttese = document.getElementById("pannello-attese");
+// 14/12/2026 (#98): due colonne. A sinistra appuntamenti e domande delle sessioni,
+// a destra Google Chat. Ogni colonna scorre da sola; una colonna vuota sparisce.
+const colonnaDomande = document.getElementById("attese-domande");
+const colonnaChat = document.getElementById("attese-chat");
+let pannelloAttese = colonnaDomande;   // la colonna in cui disegnano le funzioni qui sotto
 const contaAttese = document.getElementById("conta-attese");
 
 function testoAttesa(secondi) {
@@ -1092,7 +1098,10 @@ document.addEventListener("visibilitychange", () => titoloLampeggiante(sessioniI
 let ultimeAttese = [];
 function disegnaAttese(elenco) {
   ultimeAttese = elenco;
-  pannelloAttese.innerHTML = "";
+  const scorriDomande = colonnaDomande.scrollTop, scorriChat = colonnaChat.scrollTop;
+  colonnaDomande.innerHTML = "";
+  colonnaChat.innerHTML = "";
+  pannelloAttese = colonnaDomande;
   contaAttese.textContent = elenco.length ? `(${elenco.length})` : "";
   titoloLampeggiante(elenco.filter((a) => a.tipo !== "chat").length);
   if (!elenco.length) {
@@ -1113,16 +1122,20 @@ function disegnaAttese(elenco) {
   // i messaggi di Chat urgenti (giudicati da DeepSeek) stanno in cima, gia' aperti
   const urgenti = chat.filter((a) => a.urgente);
   const altri = chat.filter((a) => !a.urgente);
+  if (sessioni.length) pannelloAttese.appendChild(gruppo(T("Domande delle sessioni"), sessioni.length));
+  disegnaDomande(sessioni);
+  pannelloAttese = colonnaChat;
   if (urgenti.length) {
     pannelloAttese.appendChild(gruppo(T("Urgenti in Google Chat"), urgenti.length));
     disegnaCaselle(urgenti);
   }
-  if (sessioni.length) pannelloAttese.appendChild(gruppo(T("Domande delle sessioni"), sessioni.length));
-  disegnaDomande(sessioni);
   if (altri.length) {
     pannelloAttese.appendChild(gruppo("Google Chat", altri.filter((a) => !String(a.chat_id || "").startsWith("lettura|")).length));
     disegnaCaselle(altri);
   }
+  pannelloAttese = colonnaDomande;
+  colonnaDomande.scrollTop = scorriDomande;
+  colonnaChat.scrollTop = scorriChat;
 }
 
 function disegnaDomande(elenco) {
@@ -1361,19 +1374,6 @@ pulsanteLingua.addEventListener("click", async () => {
   aggiornaQuadro();
 });
 
-// 19/11/2026: «Ti aspettano» (a destra) scorre da solo. A sinistra sessioni e
-// consumi stanno in una schermata: se le sessioni restano con meno del 40% della
-// colonna, rimpicciolisco i consumi (fino al 60%); poi adattaSessioni fa il resto.
-function adattaPannello() {
-  const consumi = document.getElementById("pannello-consumi");
-  const colonna = document.getElementById("pannello-destra");
-  consumi.style.zoom = "";
-  for (let z = 1; z >= 0.6 && pannelloSessioni.clientHeight < colonna.clientHeight * 0.4; z -= 0.05) {
-    consumi.style.zoom = z.toFixed(2);
-  }
-  adattaSessioni();
-}
-window.addEventListener("resize", adattaPannello);
 
 function disegnaQuadro(dati) {
   disegnaLingua(dati.lingua);
@@ -1385,10 +1385,8 @@ function disegnaQuadro(dati) {
   if (fine >= 500 && fine <= 1500) fineFrase = fine;
   const ecoProfilo = dati.microfono && Number(dati.microfono.eco);
   if (ecoProfilo > 0) ecoCalibrata = ecoProfilo;
-  disegnaConsumi(dati.consumi || []);
   disegnaAttese(dati.attese || []);
   disegnaSessioni(dati.sessioni || []);
-  adattaPannello();
   // dopo un ricaricamento: una credenziale ancora chiesta riapre il campo
   const credenziale = (dati.attese || []).find((a) => a.operazione === "credenziali" && a.domanda_id);
   if (credenziale) mostraCredenziale(credenziale);
@@ -1448,112 +1446,6 @@ moduloCredenziale.addEventListener("submit", async (evento) => {
     esito.textContent = T("Il server non risponde. Riscrivila.");
   }
 });
-
-const NOMI_FONTI = {
-  "claude-code": "Claude",
-  "claude.ai": "Claude",
-  "opencode-go": "OpenCode Go",
-  deepseek: "DeepSeek",
-};
-
-function testoReset(reset) {
-  if (!reset) return "";
-  let data = null;
-  if (/^\d+(\.\d+)?$/.test(reset)) {
-    const numero = Number(reset);
-    data = new Date(numero < 1e12 ? numero * 1000 : numero);
-  } else if (/^\d{4}-\d{2}-\d{2}/.test(reset)) {
-    data = new Date(reset);
-  }
-  if (!data || isNaN(data)) return reset; // gia' scritto a parole ("tra 3h 59m")
-  const minuti = Math.round((data - Date.now()) / 60000);
-  if (minuti <= 0) return T("reset ora");
-  if (minuti < 60) return T("reset tra %d min", minuti);
-  const ore = Math.floor(minuti / 60);
-  if (ore < 48) return T("reset tra %d h %d min", ore, minuti % 60);
-  return T("reset tra %d g %d h", Math.floor(ore / 24), ore % 24);
-}
-
-function testoEta(secondi) {
-  if (!secondi) return "";
-  const minuti = Math.round((Date.now() / 1000 - secondi) / 60);
-  if (minuti < 2) return T("adesso");
-  if (minuti < 60) return T("%d min fa", minuti);
-  return T("%d h fa", Math.round(minuti / 60));
-}
-
-function disegnaConsumi(elenco) {
-  pannelloConsumi.innerHTML = "";
-  if (!elenco.length) {
-    const vuoto = document.createElement("p");
-    vuoto.className = "vuoto";
-    vuoto.textContent = T("nessun dato ancora: apri una sessione Claude Code o installa l'estensione Chrome");
-    pannelloConsumi.appendChild(vuoto);
-    return;
-  }
-  for (const consumo of elenco) {
-    const blocco = document.createElement("div");
-    blocco.className = "consumo" + (consumo.vecchio ? " vecchio" : "");
-    if (consumo.vecchio) blocco.title = T("Dato vecchio: riapri la sua scheda in Chrome");
-    const titolo = document.createElement("div");
-    titolo.className = "consumo-titolo";
-    const nome = document.createElement("span");
-    nome.textContent = `${NOMI_FONTI[consumo.fonte] || consumo.fonte} · ${consumo.account || ""}`;
-    const eta = document.createElement("span");
-    eta.className = "eta";
-    eta.textContent = testoEta(consumo.aggiornato);
-    titolo.append(nome, eta);
-    blocco.appendChild(titolo);
-
-    // 19/11/2026: solo la sessione di 5 ore (Claude, OpenCode Go) e il credito di DeepSeek
-    for (const voce of (consumo.voci || []).filter((v) => v.nome === "5 ore")) {
-      const riga = document.createElement("div");
-      riga.className = "barra-consumo";
-      const etichetta = document.createElement("span");
-      etichetta.textContent = T(voce.nome || "");
-      const traccia = document.createElement("span");
-      traccia.className = "traccia";
-      // la barra mostra quanto resta: rossa dal 25% in giu', gialla dal 50%
-      const pieno = document.createElement("span");
-      const usato = Math.max(0, Math.min(100, Number(voce.percentuale) || 0));
-      const resta = 100 - usato;
-      pieno.style.width = resta + "%";
-      if (resta <= 25) {
-        pieno.className = "alto";
-        riga.classList.add("in-esaurimento");
-      } else if (resta <= 50) pieno.className = "medio";
-      traccia.appendChild(pieno);
-      const valore = document.createElement("b");
-      valore.textContent = voce.percentuale == null ? "—" : Math.round(resta) + "%";
-      const reset = document.createElement("small");
-      reset.textContent = testoReset(voce.reset);
-      riga.append(etichetta, traccia, valore, reset);
-      blocco.appendChild(riga);
-    }
-    if (consumo.saldo && consumo.fonte === "deepseek") {
-      const saldo = document.createElement("div");
-      saldo.className = "voce";
-      const etichetta = document.createElement("span");
-      etichetta.textContent = T("Credito");
-      const valore = document.createElement("b");
-      valore.textContent = consumo.saldo;
-      saldo.append(etichetta, valore);
-      blocco.appendChild(saldo);
-    }
-    pannelloConsumi.appendChild(blocco);
-  }
-  // gli account claude.ai arrivano solo dall'estensione Chrome
-  const mancano = [];
-  if (!elenco.some((c) => c.fonte === "claude.ai")) mancano.push(T("gli altri account Claude"));
-  if (!elenco.some((c) => c.fonte === "opencode-go")) mancano.push("OpenCode Go");
-  if (!elenco.some((c) => c.fonte === "deepseek")) mancano.push("DeepSeek");
-  if (mancano.length) {
-    const avviso = document.createElement("p");
-    avviso.className = "mancano";
-    avviso.textContent = T("Mancano %s: arrivano dall'estensione Chrome, da installare nei profili del browser.", mancano.join(", "));
-    pannelloConsumi.appendChild(avviso);
-  }
-}
 
 async function aggiornaQuadro() {
   try {

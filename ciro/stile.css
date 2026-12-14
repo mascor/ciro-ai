@@ -717,70 +717,9 @@ button {
   #sogni { top: 38vh; }
 }
 
-/* consumi degli account */
-#pannello-consumi .vuoto { font-size: 18px; opacity: .6; margin: 0; }
-.consumo { margin-bottom: 18px; }
-.consumo-titolo {
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  font-size: 20px;
-  font-weight: 600;
-  margin-bottom: 6px;
-}
-.consumo-titolo .eta { font-weight: 400; font-size: 15px; opacity: .55; white-space: nowrap; }
-/* issue #23 e #49: dato fermo da piu' di 15 minuti (Ciro non riesce a leggere l'account): in rosso */
-.consumo.vecchio {
-  border-left: 4px solid #ff5a5a;
-  padding-left: 10px;
-  background: rgba(255, 90, 90, .08);
-  border-radius: 4px;
-}
-.consumo.vecchio > :not(.consumo-titolo) { opacity: .45; }
-.consumo.vecchio .consumo-titolo > span:first-child { color: #ff6b6b; }
-.consumo.vecchio .eta { color: #ff6b6b; opacity: 1; font-weight: 600; }
-.consumo.vecchio .eta::before { content: "⚠ "; }
-.barra-consumo {
-  display: grid;
-  grid-template-columns: 96px 1fr 52px;
-  align-items: center;
-  column-gap: 10px;
-  font-size: 17px;
-  margin: 4px 0;
-}
-.barra-consumo small {
-  grid-column: 2 / 4;
-  font-size: 13px;
-  opacity: .55;
-  margin-top: -2px;
-}
-.barra-consumo b { text-align: right; font-size: 17px; }
-.barra-consumo .traccia {
-  height: 8px;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, .1);
-  overflow: hidden;
-}
-.barra-consumo .traccia span {
-  display: block;
-  height: 100%;
-  border-radius: 4px;
-  background: var(--ciano, #6ee7f9);
-}
-.barra-consumo .traccia span.medio { background: #f5c451; }
-.barra-consumo .traccia span.alto { background: #ff6b6b; }
-
-/* pannello: solo i consumi, tutto in una schermata */
 #pannello { overflow: hidden; padding: 24px 24px 18px; }
 #pannello > h2 { margin: 0 0 16px; }
-#pannello-consumi .mancano { font-size: 15px; line-height: 1.4; opacity: .6; margin: 8px 0 0; }
-.consumo { margin-bottom: 16px; }
-
-/* pannello: consumi in alto, "Ti aspettano" riempie lo spazio sotto */
 #pannello { display: flex; flex-direction: column; }
-#pannello-consumi .voce { font-size: 17px; }
-#pannello-consumi .voce b { font-size: 18px; }
-#pannello-consumi .voce.tenue { font-size: 14px; }
 #pannello > h2.secondo { margin: 10px 0 10px; padding-top: 14px; border-top: 1px solid rgba(255, 255, 255, .08); }
 #conta-attese { color: #f5c451; }
 #pannello-attese {
@@ -830,9 +769,6 @@ button {
   overflow: hidden;
 }
 
-/* sotto il 25% rimasto: tutto in rosso, si nota subito */
-.barra-consumo.in-esaurimento span:first-child,
-.barra-consumo.in-esaurimento b { color: #ff6b6b; }
 
 /* sottotitoli: quello che Ciro ha capito da te e quello che ti dice */
 #sottotitoli {
@@ -967,8 +903,6 @@ button {
   text-transform: uppercase;
   color: var(--testo-tenue);
 }
-#pannello-destra h2.secondo { margin: 14px 0 12px; padding-top: 14px; border-top: 1px solid rgba(255, 255, 255, .08); }
-#pannello-destra #pannello-consumi { flex: 0 0 auto; }
 #pannello-attese { overflow-y: auto; scrollbar-width: thin; }
 
 /* gruppi: domande delle sessioni (tutte oro) e Google Chat (un colore per casella) */
@@ -1056,3 +990,172 @@ button {
   cursor: pointer;
 }
 .chiudi-voce:hover { opacity: 1; background: rgba(255, 255, 255, .12); }
+
+
+/* ------------------------------------------------------------------
+   14/12/2026 (issue #98): «Ti aspettano» è la parte principale della pagina.
+   Colonna sinistra (--fascia): Ciro piccolo in alto, sotto stato e sottotitoli,
+   poi le sessioni. Tutto il resto della larghezza (--destra) è «Ti aspettano»,
+   in due colonne: domande delle sessioni | Google Chat. Sotto 861 px valgono
+   le regole della pagina stretta più in alto. */
+@media (min-width: 861px) {
+  #scena {
+    --fascia: clamp(300px, 28vw, 460px);
+    --destra: calc(100vw - var(--fascia));
+    --ciro: clamp(150px, 21vh, 250px);          /* altezza della figura */
+    --zona-ciro: calc(var(--ciro) + 44px);      /* figura + riga dello stato */
+    padding: 0;
+    background:
+      radial-gradient(var(--fascia) var(--zona-ciro) at calc(var(--fascia) / 2) calc(var(--ciro) / 2 + 14px), #16294a 0%, transparent 75%),
+      var(--cielo);
+  }
+  #scena.ascolta {
+    background:
+      radial-gradient(var(--fascia) var(--zona-ciro) at calc(var(--fascia) / 2) calc(var(--ciro) / 2 + 14px), #12384a 0%, transparent 75%),
+      var(--cielo);
+  }
+  #scena.parla {
+    background:
+      radial-gradient(var(--fascia) var(--zona-ciro) at calc(var(--fascia) / 2) calc(var(--ciro) / 2 + 14px), #221a4a 0%, transparent 75%),
+      var(--cielo);
+  }
+  #scena.dorme {
+    background:
+      radial-gradient(var(--fascia) var(--zona-ciro) at calc(var(--fascia) / 2) calc(var(--ciro) / 2 + 14px), #0b1428 0%, transparent 75%),
+      var(--cielo);
+  }
+  /* la zona di Ciro: il bordo sotto si accende quando ascolta (ciano) o parla (viola) */
+  #scena::before {
+    content: "";
+    position: absolute;
+    left: 0; top: 0;
+    width: var(--fascia);
+    height: var(--zona-ciro);
+    border-right: 1px solid rgba(255, 255, 255, .08);
+    border-bottom: 2px solid rgba(255, 255, 255, .06);
+    transition: border-color .3s ease, box-shadow .3s ease;
+    pointer-events: none;
+  }
+  #scena.ascolta::before { border-bottom-color: rgba(110, 231, 249, .7); box-shadow: inset 0 -14px 24px -18px rgba(110, 231, 249, .6); }
+  #scena.parla::before { border-bottom-color: rgba(183, 172, 255, .7); box-shadow: inset 0 -14px 24px -18px rgba(183, 172, 255, .6); }
+
+  .alone {
+    left: calc(var(--fascia) / 2 - var(--ciro) * .7);
+    top: calc(14px - var(--ciro) * .2);
+    width: calc(var(--ciro) * 1.4);
+  }
+  #faccia {
+    position: absolute;
+    top: 14px;
+    left: calc(var(--fascia) / 2);
+    transform: translateX(-50%);
+    height: var(--ciro);
+    filter: drop-shadow(0 12px 22px rgba(0, 0, 0, .5));
+  }
+  #scena.dorme #faccia { filter: drop-shadow(0 12px 22px rgba(0, 0, 0, .55)) saturate(.8); }
+  #stato {
+    top: calc(var(--ciro) + 16px);
+    bottom: auto;
+    left: calc(var(--fascia) / 2);
+    font-size: 13px;
+  }
+  /* sottotitoli: compaiono sopra l'inizio delle sessioni solo quando c'è una frase,
+     così quando Ciro tace le sessioni hanno tutta la colonna */
+  #sottotitoli {
+    top: calc(var(--zona-ciro) + 8px);
+    bottom: auto;
+    left: calc(var(--fascia) / 2);
+    width: calc(var(--fascia) - 24px);
+    justify-content: flex-start;
+    gap: 6px;
+    z-index: 23;
+  }
+  #sottotitoli p {
+    font-size: 15px; padding: 7px 11px; border-radius: 10px; -webkit-line-clamp: 2;
+    background: rgba(10, 18, 32, .97);
+    box-shadow: 0 8px 22px rgba(0, 0, 0, .55);
+    border: 1px solid rgba(255, 255, 255, .08);
+  }
+  #sottotitoli p.vuoto { display: none; }
+  #sotto-ciro { -webkit-line-clamp: 3 !important; }
+  #sottotitoli b { font-size: 12px; }
+  #sogni { left: 0; right: auto; width: var(--fascia); height: var(--zona-ciro); bottom: auto; }
+  .sogno { font-size: 18px; }
+
+  /* sessioni: sotto Ciro, fino in fondo alla colonna */
+  #pannello-destra {
+    top: var(--zona-ciro);
+    width: var(--fascia);
+    padding-top: 16px;
+    padding-bottom: 14px;
+    border-right: 1px solid rgba(255, 255, 255, .08);
+    background: rgba(8, 14, 26, .5);
+  }
+
+  /* «Ti aspettano»: tutto il resto della pagina */
+  #pannello {
+    width: var(--destra);
+    padding: 22px 28px 20px;
+    background: linear-gradient(180deg, rgba(14, 22, 38, .9), rgba(9, 15, 27, .8));
+  }
+  #pannello > h2 {
+    /* il titolo sta sulla stessa riga dei pulsanti, a sinistra */
+    min-height: calc(var(--sotto-comandi, 76px) - 22px - 18px);
+    margin: 0 0 18px;
+    display: flex;
+    align-items: center;
+    gap: .5em;
+    font-size: 24px;
+    color: var(--testo);
+  }
+  #comandi-alto { max-width: calc(var(--destra) - 360px); }
+  #pannello-attese {
+    display: grid;
+    grid-template-columns: 3fr 2fr;
+    gap: 24px;
+    overflow: hidden;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  #pannello-attese:has(> #attese-chat:empty) { grid-template-columns: 1fr; }
+  #pannello-attese:has(> #attese-domande:empty) { grid-template-columns: 1fr; }
+  #pannello-attese > ul {
+    list-style: none;
+    margin: 0;
+    padding: 0 6px 0 0;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  #pannello-attese > ul:empty { display: none; }
+  #pannello-attese > ul:last-child { padding-bottom: 64px; }   /* il pulsante «A» della chat scritta */
+
+  /* voci più grandi e leggibili per intero */
+  .attesa { padding: 14px 16px; margin-bottom: 12px; border-left-width: 4px; }
+  .attesa-testa { font-size: 20px; align-items: baseline; }
+  .attesa-testa span { font-size: 14px; }
+  .attesa p { font-size: 18px; line-height: 1.4; margin-top: 6px; -webkit-line-clamp: 8; }
+  #pannello-attese .opzioni { gap: 10px; margin-top: 12px; }
+  #pannello-attese .opzioni button { min-width: 56px; padding: 8px 16px; font-size: 18px; }
+  .attesa-testa .numero-domanda, .numero-domanda { font-size: 17px; }
+  #pannello-attese .gruppo { font-size: 13px; margin-bottom: 10px; }
+  #pannello-attese .vuoto { font-size: 20px; }
+  .messaggio .chi { font-size: 16px; }
+  .messaggio .testo { font-size: 15px; -webkit-line-clamp: 4; }
+
+  /* calibrazione e credenziali: al centro della pagina, sopra le colonne */
+  #guida { left: 50%; top: var(--sotto-comandi, 76px); z-index: 26; }   /* mai sopra i pulsanti */
+  #credenziale { left: 50%; z-index: 26; }
+}
+
+/* finestra non molto larga: «Ti aspettano» in una colonna sola che scorre */
+@media (min-width: 861px) and (max-width: 1180px) {
+  #pannello-attese { display: block; overflow-y: auto; scrollbar-width: thin; }
+  #pannello-attese > ul { overflow: visible; }
+  #pannello-attese > ul + ul { margin-top: 14px; }
+}
+@media (min-width: 861px) {
+  /* «Ti aspettano» resta ben visibile anche quando Ciro dorme */
+  #scena.dorme #pannello { opacity: 1; }
+  #scena.dorme #pannello-destra { opacity: .8; }
+}

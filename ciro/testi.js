@@ -61,7 +61,6 @@ const EN_UI = {
   "È la prima volta che ci sentiamo: ti guido in una calibrazione di cinquanta secondi.":
     "This is the first time we talk: I'll guide you through a fifty-second calibration.",
   // left panel
-  "Quanto ti resta": "What you have left",
   "Ti aspettano": "Waiting for you",
   "nessuno": "nobody",
   "nessuno: tutto in ordine": "nobody: all in order",
@@ -74,20 +73,6 @@ const EN_UI = {
   "da %d min": "for %d min",
   "da %d h %d min": "for %d h %d min",
   "da %d g": "for %d d",
-  "%d min fa": "%d min ago",
-  "%d h fa": "%d h ago",
-  "reset ora": "resets now",
-  "reset tra %d min": "resets in %d min",
-  "reset tra %d h %d min": "resets in %d h %d min",
-  "reset tra %d g %d h": "resets in %d d %d h",
-  "5 ore": "5 hours",
-  "Settimana": "Week",
-  "Credito": "Credit",
-  "nessun dato ancora: apri una sessione Claude Code o installa l'estensione Chrome":
-    "no data yet: open a Claude Code session or install the Chrome extension",
-  "gli altri account Claude": "the other Claude accounts",
-  "Mancano %s: arrivano dall'estensione Chrome, da installare nei profili del browser.":
-    "Missing %s: they come from the Chrome extension, to install in the browser profiles.",
   // right panel
   "Sessioni": "Sessions",
   "nessuna sessione aperta": "no open sessions",
@@ -128,7 +113,6 @@ const EN_UI = {
   "Lettura non riuscita": "Read failed",
   "Scheda di Chat chiusa": "Chat tab closed",
   "Chiudi: non la mostro finché non arriva qualcosa di nuovo": "Close: hidden until something new arrives",
-  "Dato vecchio: riapri la sua scheda in Chrome": "Old reading: open its tab in Chrome again",
 };
 
 // T("da %d min", 5): translation, then %s/%d replaced in order
