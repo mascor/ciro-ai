@@ -174,6 +174,8 @@ EN = {
     "Eccomi, sono sveglio.": "Here I am, I'm awake.",
     # safety: closed numbers, unheard questions, model actions
     "La %s, di %s, è già chiusa. %s": "Number %s, from %s, is already closed. %s",
+    "Di' «domanda» e il numero, poi ripeti la risposta.": "Say \"question\" and the number, then repeat your answer.",
+    "Ripeti la risposta.": "Say your answer again.",
     "Prima te la dico. La %s: %s. Ripeti la risposta.": "Let me read it first. Number %s: %s. Say your answer again.",
     "Il messaggio è troppo lungo per leggertelo. Dimmelo più corto.":
         "The message is too long to read back to you. Tell me a shorter one.",
