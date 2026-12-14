@@ -995,6 +995,8 @@ def main(argv=None):
     parser.add_argument("--nome-utente", action="append", metavar="NOME", dest="nomi_utente",
                         help="nome che identifica te nelle righe IN ATTESA DI "
                              "(ripetibile; sostituisce l'elenco predefinito)")
+    parser.add_argument("--messaggio", metavar="SESSION_ID",
+                        help="stampa l'ultimo messaggio intero di quella sessione")
     parser.add_argument("--sessioni-dir", default=SESSIONI_DIR,
                         help="cartella dei file <pid>.json (default ~/.claude/sessions)")
     parser.add_argument("--projects-dir", default=PROJECTS_DIR,
@@ -1006,6 +1008,10 @@ def main(argv=None):
         nomi_utente = [n.strip() for n in args.nomi_utente if n.strip()]
         if not nomi_utente:
             parser.error("--nome-utente vuole un nome non vuoto")
+
+    if args.messaggio:
+        print(ultimo_testo_assistente(args.projects_dir, args.messaggio))
+        return 0
 
     if args.notify:
         try:

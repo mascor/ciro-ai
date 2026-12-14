@@ -70,6 +70,14 @@ EN = {
     "Mandato a %s: %s, %s.": "Sent to %s: %s, %s.",
     "Mandato a %s.": "Sent to %s.",
     "Mandato a %s: %s.": "Sent to %s: %s.",
+    "Riattivo gli avvisi?": "Shall I resume the alerts?",
+    "Avvisi riattivati.": "Alerts resumed.",
+    "Va bene, resto in silenzio. Quando vuoi, di' «riattiva gli avvisi».":
+        "All right, I stay silent. When you want, say «resume the alerts».",
+    "Posso spiegarti solo le domande delle sessioni.": "I can explain only the questions of the sessions.",
+    "Non riesco a spiegarti la %s adesso. La trovi nella sessione %s.":
+        "I can't explain number %s right now. You find it in the session %s.",
+    "Come rispondi alla %s?": "What do you answer to number %s?",
     "Ci sto mettendo troppo. Riprova tra un momento.": "I'm taking too long. Try again in a moment.",
     "Il cervello non risponde: %s": "The brain is not answering: %s",
     "Non ho una risposta.": "I have no answer.",

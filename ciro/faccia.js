@@ -450,6 +450,7 @@ function riproduci(audio) {
 }
 
 // ------------------------------------------------------ fischi e richiami
+let silenzio = false; // mentre spiega una domanda: nessun altro avviso a voce (#117)
 let muto = false; // voce spenta dal Mac (~/.config/faccia/muto)
 
 function fischia() {
@@ -478,7 +479,7 @@ function segnalaAttivita() {
 }
 
 function controllaInattivita() {
-  if (!sveglia) return;
+  if (!sveglia || silenzio) return;
   if (performance.now() - ultimaAttivita < ATTESA_RICHIAMO) return;
   ultimaAttivita = performance.now();
   if (richiami % 2 === 0) {
@@ -885,6 +886,7 @@ async function chiediAlCervello(testo, livello, pause) {
     });
     if (!risposta.ok) throw new Error("cervello non disponibile");
     const dato = await risposta.json();
+    if (dato.silenzio) coda.length = 0;   // «3 spiega»: gli avvisi gia' arrivati qui non si dicono
     const frase = (dato.risposta || "").trim();
     if (!frase) { // solo un grazie o un saluto: Ciro non risponde
       scriviDialogo("lui", "");
@@ -1619,6 +1621,22 @@ pulsantePausa.addEventListener("click", async () => {
   } catch (errore) { /* riprovo al prossimo clic */ }
 });
 
+// silenzio durante una spiegazione (#117): il pulsante c'e' solo quando serve
+const pulsanteSilenzio = document.getElementById("silenzio");
+function disegnaSilenzio(attivo) {
+  silenzio = Boolean(attivo);
+  if (pulsanteSilenzio.hidden === !silenzio) return;
+  pulsanteSilenzio.hidden = !silenzio;
+  adattaComandi();
+}
+pulsanteSilenzio.addEventListener("click", async () => {
+  try {
+    const risposta = await fetch("/api/silenzio", { method: "POST",
+      headers: { "Content-Type": "application/json" }, body: "{}" });
+    if (risposta.ok) disegnaSilenzio(false);
+  } catch (errore) { /* riprovo al prossimo clic */ }
+});
+
 // modo di ascolto: «Ciro» (risponde solo se chiamato) o sempre in ascolto
 const pulsanteAscolto = document.getElementById("modo-ascolto");
 function disegnaModoAscolto() {
@@ -1665,6 +1683,7 @@ pulsanteLingua.addEventListener("click", async () => {
 function disegnaQuadro(dati) {
   disegnaLingua(dati.lingua);
   disegnaPausa(dati.pausa);
+  disegnaSilenzio(dati.silenzio);
   disegnaGuida(dati.guida);
   const calibrata = dati.microfono && Number(dati.microfono.soglia);
   if (calibrata > 0) sogliaCalibrata = calibrata;
