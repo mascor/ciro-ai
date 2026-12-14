@@ -15,6 +15,8 @@ const EN_UI = {
   "Parlo io": "Speaking",
   "Voce non disponibile": "Voice not available",
   "Microfono non disponibile": "Microphone not available",
+  "Senza microfono": "No microphone",
+  "Nessun microfono: scrivi qui a Ciro": "No microphone: write to Ciro here",
   "Non ho capito": "I didn't understand",
   "Misuro il silenzio…": "Measuring the silence…",
   "Acceso": "On",

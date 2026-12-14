@@ -151,7 +151,7 @@ function apriFinestra(durata = FINESTRA_CONVERSAZIONE) {
   aggiornaStatoAscolto();
 }
 function aggiornaStatoAscolto() {
-  if (sveglia && fase === "ascolto") stato.textContent = T(serveNome() ? "Di' «Ciro»" : "Ti ascolto");
+  if (sveglia && !senzaMicrofono && fase === "ascolto") stato.textContent = T(serveNome() ? "Di' «Ciro»" : "Ti ascolto");
 }
 setInterval(aggiornaStatoAscolto, 1000);
 let inclinazione = 0;
@@ -185,6 +185,11 @@ function impostaFase(nuova) {
   scena.classList.toggle("ascolta", nuova === "ascolto");
   scena.classList.toggle("parla", nuova === "parlo");
   sopracciglia.classList.toggle("su", nuova === "ascolto" || nuova === "penso");
+  if (senzaMicrofono && (nuova === "ascolto" || nuova === "pronto")) {
+    scena.classList.remove("ascolta"); // non sente: non deve sembrare in ascolto
+    stato.textContent = T("Senza microfono");
+    return;
+  }
   stato.textContent = T(nuova === "ascolto" && serveNome() ? "Di' «Ciro»" : {
     pronto: "Pronto",
     ascolto: "Ti ascolto",
@@ -493,10 +498,7 @@ function accendi(saluta) {
   segnalaAttivita();
   impostaFase("ascolto");
   ctxUscita.resume().catch(() => {});
-  accendiMicrofono().catch((errore) => {
-    evento("errore-microfono", errore && errore.message);
-    stato.textContent = T("Microfono non disponibile");
-  });
+  accendiMicrofono();
   if (saluta !== false) di(T("Eccomi, sono sveglio."));
 }
 
@@ -549,12 +551,95 @@ let filaForte = 0;        // fotogrammi di fila sopra la soglia (128 ms l'uno)
 let voceVera = false;     // nel discorso c'e' un suono continuo, non solo clic
 const PRE_ROLL = [];      // 350 ms prima che si capisca che stai parlando
 
-async function accendiMicrofono() {
-  if (micAttivo) return;
-  if (!paginaAttiva) return; // seconda scheda: il microfono resta spento
-  flusso = await navigator.mediaDevices.getUserMedia({
-    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+// Dal #111 il microfono si sceglie di nuovo ogni volta che se ne collega o scollega uno:
+// via le AirPods, Ciro passa a quello che c'e'; se non ce n'e' nessuno, lo dice.
+let micVoluto = false;      // acceso da te: resta vero anche se in questo momento non c'e'
+let senzaMicrofono = false;
+let micInUso = "";          // deviceId del microfono aperto
+let giroMicrofono = Promise.resolve();
+let riprovaMicrofono = null;
+
+function accendiMicrofono() {
+  micVoluto = true;
+  return sistemaMicrofono();
+}
+
+// un giro alla volta: quando si collegano le cuffie gli avvisi arrivano a raffica
+function sistemaMicrofono() {
+  clearTimeout(riprovaMicrofono);
+  giroMicrofono = giroMicrofono.then(microfonoGiusto).catch((errore) => {
+    evento("errore-microfono", errore && (errore.name + " " + errore.message));
+    chiudiMicrofono();
+    segnalaSenzaMicrofono(true);
+    if (!sveglia) return;
+    stato.textContent = T("Microfono non disponibile");
+    // senza il permesso e' inutile insistere; una cuffia appena collegata invece ci mette un po'
+    if (errore && errore.name === "NotAllowedError") return;
+    riprovaMicrofono = setTimeout(sistemaMicrofono, 3000);
   });
+  return giroMicrofono;
+}
+
+async function microfonoGiusto() {
+  if (!micVoluto || !paginaAttiva) return; // seconda scheda: il microfono resta spento
+  let ingressi = await navigator.mediaDevices.enumerateDevices();
+  if (!ingressi.some((d) => d.kind === "audioinput" && d.label)) {
+    // prima del permesso i microfoni non hanno nome: lo chiedo, poi rileggo l'elenco
+    if (!ingressi.some((d) => d.kind === "audioinput")) ingressi = [];
+    else {
+      const prova = await navigator.mediaDevices.getUserMedia({ audio: true });
+      ingressi = await navigator.mediaDevices.enumerateDevices();
+      prova.getTracks().forEach((traccia) => traccia.stop());
+    }
+  }
+  const scelto = scegliMicrofono(ingressi);
+  if (!micVoluto) return;
+  if (!scelto) {
+    chiudiMicrofono();
+    segnalaSenzaMicrofono(true);
+    return;
+  }
+  const vivo = flusso && flusso.getAudioTracks().some((traccia) => traccia.readyState === "live");
+  if (micAttivo && vivo && micInUso === scelto.deviceId) return;
+  chiudiMicrofono();
+  await apriMicrofono(scelto);
+  segnalaSenzaMicrofono(false);
+}
+
+function segnalaSenzaMicrofono(manca) {
+  if (manca && !senzaMicrofono) evento("microfono", "nessuno");
+  senzaMicrofono = manca;
+  chatTesto.dataset.tPlaceholder = manca ? "Nessun microfono: scrivi qui a Ciro" : "Scrivi a Ciro e premi Invio";
+  chatTesto.placeholder = T(chatTesto.dataset.tPlaceholder);
+  if (sveglia && (fase === "ascolto" || fase === "pronto")) {
+    fase = ""; // riscrive lo stato anche se la fase non cambia
+    impostaFase(micAttivo ? "ascolto" : "pronto");
+  }
+}
+
+if (navigator.mediaDevices) {
+  let attesaCambio = null;
+  navigator.mediaDevices.addEventListener("devicechange", () => {
+    clearTimeout(attesaCambio);
+    attesaCambio = setTimeout(sistemaMicrofono, 700);
+  });
+}
+
+async function apriMicrofono(scelto) {
+  const nuovo = await navigator.mediaDevices.getUserMedia({
+    audio: { deviceId: { exact: scelto.deviceId },
+             echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+  });
+  if (!micVoluto) { // spento mentre si apriva
+    nuovo.getTracks().forEach((traccia) => traccia.stop());
+    return;
+  }
+  flusso = nuovo;
+  micInUso = scelto.deviceId;
+  flusso.getAudioTracks().forEach((traccia) => traccia.addEventListener("ended", sistemaMicrofono));
+  rumore = 0.004; // il rumore di fondo si impara da capo: e' un altro microfono
+  rumoreAppreso = 0;
+  evento("microfono", scelto.label);
   ctxRec = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: FREQUENZA });
   await ctxRec.resume();
   const sorgenteMic = ctxRec.createMediaStreamSource(flusso);
@@ -566,7 +651,7 @@ async function accendiMicrofono() {
   sorgenteMic.connect(nodoRec);
   nodoRec.connect(ctxRec.destination); // serve al browser per far girare il nodo
   micAttivo = true;
-  impostaFase("ascolto");
+  if (fase !== "parlo" && fase !== "penso") impostaFase("ascolto");
 }
 
 function esaminaMicrofono(dati) {
@@ -868,7 +953,7 @@ document.addEventListener("keydown", (evento) => {
     sveglia ? spegni() : accendi();
   } else if (tasto === "m") {
     if (!sveglia) accendi();
-    else if (micAttivo) spegniMicrofono();
+    else if (micVoluto) spegniMicrofono();
     else accendiMicrofono();
   }
 });
@@ -876,6 +961,14 @@ document.addEventListener("keydown", (evento) => {
 document.addEventListener("pointerdown", segnalaAttivita);
 
 function spegniMicrofono() {
+  micVoluto = false;
+  clearTimeout(riprovaMicrofono);
+  chiudiMicrofono();
+  segnalaSenzaMicrofono(false);
+  impostaFase("pronto");
+}
+
+function chiudiMicrofono() {
   if (nodoRec) nodoRec.disconnect();
   if (flusso) flusso.getTracks().forEach((traccia) => traccia.stop());
   if (ctxRec) ctxRec.close().catch(() => {}); // Chrome regge pochi contesti audio
@@ -886,7 +979,7 @@ function spegniMicrofono() {
   bufferIngresso = [];
   PRE_ROLL.length = 0;
   micAttivo = false;
-  impostaFase("pronto");
+  micInUso = "";
 }
 
 // ------------------------------------------------- fine dell'ascolto, avvio
@@ -933,7 +1026,7 @@ async function controllaVersione() {
     if (occupato || calibrando) return; // riprovo al giro dopo
     try {
       sessionStorage.setItem(CHIAVE_RIAVVIO, JSON.stringify({
-        sveglia, microfono: micAttivo, chat: chat.classList.contains("aperta"),
+        sveglia, microfono: micVoluto, chat: chat.classList.contains("aperta"),
         bozza: chatTesto.value,
       }));
     } catch (errore) { /* senza memoria del browser riparte dalla schermata iniziale */ }
