@@ -1333,6 +1333,7 @@ function disegnaDomande(elenco, tinta) {
       : (attesa.sessione && attesa.sessione.toLowerCase() !== String(attesa.progetto || "").toLowerCase()
         ? `${attesa.sessione} · ${attesa.progetto}` : (attesa.progetto || "?"));
     progetto.title = progetto.textContent;   // il nome intero quando e' tagliato
+    if (attesa.numero && !diChat && !diCalendario) riga.dataset.numero = attesa.numero;
     if (attesa.numero) {
       // il numero della domanda: a voce «tre, sì» invece del nome del progetto
       const numero = document.createElement("span");
@@ -1728,9 +1729,21 @@ moduloCredenziale.addEventListener("submit", async (evento) => {
   }
 });
 
+// issue #115: i numeri delle domande che si leggono davvero adesso (pagina in primo piano, box
+// intero dentro la colonna). A queste si risponde «3 S» senza che Ciro le rilegga.
+function domandeInVista() {
+  if (document.hidden) return [];
+  const colonna = colonnaDomande.getBoundingClientRect();
+  return [...colonnaDomande.querySelectorAll(".attesa[data-numero]")].filter((riga) => {
+    const box = riga.getBoundingClientRect();
+    return box.height > 0 && box.top >= colonna.top - 2 && box.bottom <= colonna.bottom + 2;
+  }).map((riga) => riga.dataset.numero);
+}
+
 async function aggiornaQuadro() {
   try {
-    const risposta = await fetch("/api/quadro", { cache: "no-store" });
+    const viste = domandeInVista();
+    const risposta = await fetch("/api/quadro" + (viste.length ? "?viste=" + viste.join(",") : ""), { cache: "no-store" });
     if (!risposta.ok) return;
     disegnaQuadro(await risposta.json());
   } catch (errore) {

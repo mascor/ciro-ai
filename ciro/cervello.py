@@ -416,6 +416,11 @@ PRIMA_DEL_NUMERO = {"la", "alla", "domanda", "numero", "rispondi", "risposta", "
                     "question", "number", "answer", "the"}
 DOPO_IL_NUMERO = {"rispondo", "risposta", "con", "e", "è", "opzione", "option", "answer", "is", "the"}
 
+# «3 S», «tre esse», «3 N» (issue #115): come si scrive o si sente la lettera di sì e no
+SI_CORTI = {"si", "sì", "yes", "s", "esse", "es", "y"}
+NO_CORTI = {"no", "n", "enne", "en"}
+NUMERO_E_LETTERA_RE = re.compile(r"^(\d{1,2})([a-esn])$")   # «3S», «3b»
+
 
 def nome_opzione(lettera):
     return per_lingua(NOMI_OPZIONE, NOMI_OPZIONE_EN).get(lettera, lettera)
@@ -1042,6 +1047,9 @@ class Cervello:
         primo, resto = parole[0], [p for p in parole[1:] if p not in DOPO_IL_NUMERO]
         if primo.isdigit() and len(primo) == 2 and not resto and self.numeri.cerca(int(primo)) is None:
             primo, resto = primo[0], [primo[1]]   # «32»: domanda tre, opzione due
+        attaccati = NUMERO_E_LETTERA_RE.match(primo) if not resto else None
+        if attaccati:
+            primo, resto = attaccati.group(1), [attaccati.group(2)]   # «3S»
         numero = modulo_numeri.DETTI.get(primo)
         if not numero:
             return None
@@ -1065,9 +1073,10 @@ class Cervello:
         if len(resto) != 1:
             return None   # una frase che comincia con un numero
         risposta = resto[0]
-        if risposta in ("si", "sì", "yes"):
+        risposta = LETTERE_SENTITE.get(risposta, risposta)   # «tre bi»
+        if risposta in SI_CORTI:
             lettera = "si"
-        elif risposta == "no":
+        elif risposta in NO_CORTI:
             lettera = "no"
         elif risposta in NUMERI_RISPOSTA:
             lettera = NUMERI_RISPOSTA[risposta].upper()
@@ -1093,7 +1102,8 @@ class Cervello:
                 modulo_numeri.parola(voce["numero"], lingua()), modulo_numeri.parola(voce["numero"], lingua())),
                 False)
         if not voce.get("detta"):
-            # una risposta va solo a una domanda che l'utente ha sentito: prima la dico
+            # una risposta va solo a una domanda che l'utente ha sentito o ha avuto davanti
+            # sullo schermo (server.segna_viste, #115): altrimenti prima la dico
             self.numeri.segna_detta(voce["chiave"])
             if voce.get("domanda_id"):
                 self.domanda_corrente = voce["domanda_id"]
@@ -1111,8 +1121,11 @@ class Cervello:
         # un messaggio di posta o una sessione che aspetta: la risposta va a quel progetto
         progetto = voce.get("progetto")
         detta = {"si": "Sì", "no": "No"}.get(lettera, lettera)
+        corpo = "%s (risposta di %s, data a Ciro)" % (detta, NOME_UTENTE)
+        if voce.get("testo"):   # la sessione vede a quale domanda: intanto puo' averne fatta un'altra
+            corpo += "\n\nDomanda: " + voce["testo"]
         esito = self._invia({"a": progetto, "tipo": "decisione", "oggetto": "risposta: %s" % detta,
-                             "testo": "%s (risposta di %s, detta a Ciro)" % (detta, NOME_UTENTE)})
+                             "testo": corpo})
         self.ultimo_detto = {"tipo": "mandato", "id": progetto, "ora": time.time()}
         return self._detto(testo, esito, esito.startswith(t("Mandato")))
 
