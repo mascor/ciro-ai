@@ -303,7 +303,7 @@ let inCorso = false;
 // Accanto al personaggio: gli ultimi messaggi tra te e Ciro (issue #107), il piu' nuovo in
 // basso. Degli annunci resta solo l'ultimo, finche' non arriva altro: sono gia' nei box.
 const riquadroDialogo = document.getElementById("sottotitoli");
-const DIALOGO_MASSIMO = 8;
+const DIALOGO_MASSIMO = 30;     // il riquadro scorre (issue #109)
 const RISPOSTA_BREVE = 4;       // parole, come in server.py
 let dialogo = [];               // { chi: "io" | "lui", testo, provvisorio }
 let dialogoRipreso = false;
@@ -344,10 +344,10 @@ function disegnaDialogo() {
     riga.append(nome, frase);
     riquadroDialogo.appendChild(riga);
   }
-  // niente fumetti tagliati a meta': tolgo i piu' vecchi finche' entrano tutti
-  while (riquadroDialogo.children.length > 1 && riquadroDialogo.scrollHeight > riquadroDialogo.clientHeight + 1) {
-    riquadroDialogo.firstElementChild.remove();
-  }
+  // in fondo c'e' il piu' nuovo; se da solo non entra, si parte dal suo inizio
+  const ultima = riquadroDialogo.lastElementChild;
+  if (ultima) riquadroDialogo.scrollTop = ultima.offsetHeight > riquadroDialogo.clientHeight
+    ? ultima.offsetTop - 18 : riquadroDialogo.scrollHeight;   // 18 px: la sfumatura in alto
 }
 window.addEventListener("resize", disegnaDialogo);
 
@@ -839,6 +839,7 @@ chatForm.addEventListener("submit", (evento) => {
   const testo = chatTesto.value.trim();
   if (!testo) return;
   chatTesto.value = "";
+  avvio.classList.remove("visibile"); // si puo' cominciare anche scrivendo
   if (!sveglia) accendi(false); // scriverle la sveglia
   aggiungiMessaggio("io", testo);
   segnalaAttivita();
@@ -854,7 +855,10 @@ chiudiChat.addEventListener("click", () => chat.classList.remove("aperta"));
 
 document.addEventListener("keydown", (evento) => {
   if (!paginaAttiva) return; // seconda scheda: nessun tasto comanda Ciro
-  if (evento.key === "Escape") chat.classList.remove("aperta");
+  if (evento.key === "Escape") {
+    chat.classList.remove("aperta");
+    chatTesto.blur(); // nella pagina larga il campo resta: tornano i tasti S e M
+  }
   segnalaAttivita();
   // mentre si scrive in un campo (chat, credenziali, gruppi) i tasti sono solo testo
   if (evento.target instanceof Element && evento.target.closest("input, textarea, select")) return;
@@ -930,6 +934,7 @@ async function controllaVersione() {
     try {
       sessionStorage.setItem(CHIAVE_RIAVVIO, JSON.stringify({
         sveglia, microfono: micAttivo, chat: chat.classList.contains("aperta"),
+        bozza: chatTesto.value,
       }));
     } catch (errore) { /* senza memoria del browser riparte dalla schermata iniziale */ }
     evento("ricarica", "versione " + versione);
@@ -950,6 +955,7 @@ controllaVersione();
   if (!stato) return;
   avvio.classList.remove("visibile");
   if (stato.chat) chat.classList.add("aperta");
+  if (stato.bozza) chatTesto.value = stato.bozza;
   if (!stato.sveglia) return;
   accendi(false);
   if (!stato.microfono) spegniMicrofono();
@@ -961,7 +967,7 @@ controllaVersione();
 })();
 
 // Il mouse sposta lo sguardo: la faccia sembra viva. Dal 14/12/2026 (#98) Ciro sta
-// nella colonna di sinistra: lo sguardo parte dal centro della faccia, non della finestra.
+// in un angolo (dal #109 in basso a destra): lo sguardo parte dal centro della faccia, non della finestra.
 const figuraCiro = document.getElementById("faccia");
 window.addEventListener("mousemove", (evento) => {
   const r = figuraCiro.getBoundingClientRect();
@@ -1289,7 +1295,7 @@ function disegnaDomande(elenco, tinta) {
       }
       riga.appendChild(pulsanti);
     }
-    // clic: apre la chat pronta per rispondere a quella sessione tramite Ciro
+    // clic: prepara nel campo di Ciro la risposta a quella sessione (pagina stretta: apre la chat)
     if (!diChat && !diCalendario) riga.addEventListener("click", () => {
       chat.classList.add("aperta");
       chatTesto.value = T("Di' a %s: ", attesa.progetto);

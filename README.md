@@ -40,8 +40,9 @@ Most of the page (about two thirds) is for what needs you:
 
 | Left column | Main area: **Waiting for you** |
 |---|---|
-| Ciro's face, at the bottom: it moves its mouth with the real audio and sleeps when switched off. Next to it the last messages between you and Ciro, the newest at the bottom | Red calendar appointments first (closest first, with a «Lo gestisco» button), then the questions of the sessions, in the same groups as the session list and oldest first in each group, with a button for each option |
-| **Sessions**, above Ciro: one card per open Claude Code session, with its state, how long it has been in that state and a one-line summary, grouped by the owner of the repository. Click a session to move its project to another group. In each group the sessions waiting for you go first, with an amber background and a slowly "breathing" border | Google Chat in a second column, one card per account, urgent messages on top. On a narrower window the two columns become one |
+| **Sessions**: one card per open Claude Code session, with its state, how long it has been in that state and a one-line summary, grouped by the owner of the repository. Click a session to move its project to another group. In each group the sessions waiting for you go first, with an amber background and a slowly "breathing" border | Red calendar appointments first (closest first, with a «Lo gestisco» button), then the questions of the sessions, in the same groups as the session list and oldest first in each group, with a button for each option |
+| | Google Chat in a second column, one card per account, urgent messages on top. On a narrower window the two columns become one |
+| | **Ciro**, at the bottom right: the face moves its mouth with the real audio and sleeps when switched off. Next to it the last messages between you and Ciro, and the field to write to it |
 
 The text follows the size of the window, so the page can be read from a distance on a TV. The
 sessions always fit on screen: with many of them the summaries get shorter and then disappear.
@@ -59,7 +60,7 @@ sessions always fit on screen: with many of them the summaries get shorter and t
   language (whisper), the page, the calibration phrases and the voice profile all switch
   together; each language keeps its own calibration.
 - Mouth animated on the real sound.
-- Written chat as an alternative (the **A** button at the bottom right).
+- Written chat as an alternative, in the field next to Ciro (below 861 px: the **A** button at the bottom right).
 - `S` turns Ciro on and off, `M` toggles the microphone.
 
 ### Coordinating the sessions
