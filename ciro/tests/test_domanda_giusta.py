@@ -268,6 +268,7 @@ class TestMaiSentita(TestRaggruppati):                               # issue 128
         with server._coda_lock:
             messaggi, server._coda[:] = list(server._coda), []
         messaggi = server.filtra_coda(messaggi)
+        self.pronuncia(messaggi)
         self.assertIn("2 domande ti aspettano", messaggi[0]["testo"])
         self.assertIn(messaggi[0].get("numero"), (0, None))
         self.c.sentite = [(c, quando - 10) for c, quando in self.c.sentite]

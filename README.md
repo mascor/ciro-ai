@@ -89,7 +89,8 @@ sessions always fit on screen: with many of them the summaries get shorter and t
   Ciro's memory or command-line arguments. The session receives just the Keychain entry name.
 - **Few spoken alerts**: red appointments and questions that keep someone blocked are spoken
   at once. The other questions are announced together, once an hour, and never twice; on the
-  page they appear immediately. `"avvisi_ogni"` in `~/.config/faccia/impostazioni.json` is the
+  page they appear immediately. An alert counts as said only when the voice starts it: one cut
+  off by an explanation, by switching Ciro off or by a page reload is spoken later. `"avvisi_ogni"` in `~/.config/faccia/impostazioni.json` is the
   number of minutes (default 60; 0 = every question as soon as it arrives).
 - **Who is blocked comes first**: a session that writes a line `Aspetta: <who>` (or
   `Waiting: <who>`) with its question puts it on top of the list, with the name, and Ciro
@@ -332,7 +333,7 @@ Windows support is new (#91): tested in CI on Windows, not yet on a real PC. Rep
 | "tre, sì" / "la tre: due", or written `3 S`, `3 N`, `3B` | answers question number three and no other one, not even a permission of the same project (every open question has a number: "Domanda tre, da …", **#3** on the panel). A question you have neither heard nor had in view on the page is read to you first |
 | "domanda tre" | reads question three again and drops any answer left pending; a short answer then goes to it. After "Quale domanda?", "la tre" sends the answer, "domanda tre" reads it first |
 | "due per alpha-bot" | answers that project's question |
-| "tre, spiega" / "non ho capito la tre", or written `3 spiega`, `3?` ("explain three") | explains question three: the context, what each answer leads to, what the session recommends. Only from that session's last message: what it does not say is declared as missing. Then a plain "S" or "B" answers it |
+| "tre, spiega" / "non ho capito la tre", or written `3 spiega`, `3?` ("explain three") | explains question three: the context, what each answer leads to, what the session recommends (for a test deploy, the answers A, B and C that Ciro accepts). Only from that session's last message: what it does not say is declared as missing. Then a plain "S" or "B" answers it |
 | (after an explanation) | no other alert is spoken, calendar included; they stay on the page. After your answer Ciro asks "Riattivo gli avvisi?"; "riattiva gli avvisi" or the button at the top resume them at any time |
 | "chiudi cinque" ("close five") or the **×** on the panel | hides item five until something new arrives (a new question from that session, a new Chat message); the session's question stays unanswered |
 | "annulla" / "rispondi due" (within 2 min) | sends a correction for the answer just given, also to a session waiting in its terminal |

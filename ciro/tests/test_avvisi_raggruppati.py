@@ -45,7 +45,9 @@ class TestRaggruppati(BaseCiro):
     def dette(self):
         with server._coda_lock:
             messaggi, server._coda[:] = list(server._coda), []
-        return [m["testo"] for m in server.filtra_coda(messaggi)]
+        messaggi = server.filtra_coda(messaggi)
+        self.pronuncia(messaggi)
+        return [m["testo"] for m in messaggi]
 
     def test_le_altre_insieme_una_volta_ogni_ora(self):
         self.ferma("alpha")

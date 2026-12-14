@@ -1133,6 +1133,7 @@ class Cervello:
             if self._dimentica_conferme():
                 self.interrotta = time.time()
                 self.scelta_interrotta = time.time() if numero_atteso else 0
+            self.numeri.segna_detta(voce["chiave"])
             self.sentite = [s for s in self.sentite if s[0] != voce["chiave"]][-4:] + [(voce["chiave"], time.time())]
 
     def _dimentica_conferme(self):

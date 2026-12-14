@@ -16,6 +16,7 @@ import sys
 import tempfile
 import threading
 import time
+import uuid
 import atexit
 import signal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -74,6 +75,8 @@ NOMI_UTENTE_RE = "|".join(re.escape(n) for n in NOMI_UTENTE)
 
 _coda = []            # messaggi da far dire alla faccia
 _coda_lock = threading.Lock()
+_consegnati = {}       # id -> messaggio dato alla pagina, la voce non l'ha ancora cominciato (#132)
+_annunci_lock = threading.RLock()   # chi decide cosa annunciare: un filo alla volta (mai dentro _coda_lock)
 _cervello = modulo_cervello.Cervello()
 _cervello.chiudi_chat = lambda chiave: _chat.chiudi(chiave)
 _cervello.ignora_chat = lambda chiave: _chat.ignora(chiave)
@@ -855,8 +858,8 @@ def giro_calendario_voce(voci, adesso=None):
             continue
         frase = frase_calendario(voce)
         _promemoria_calendario[chiave] = adesso
-        _in_coda({"testo": frase, "da": "calendario", "progetto": "calendario", "quando": adesso})
-        _cervello.annota_avviso("calendario", frase, domanda=False)
+        _in_coda({"testo": frase, "da": "calendario", "progetto": "calendario", "quando": adesso,
+                  "_al_via": lambda frase=frase: _cervello.annota_avviso("calendario", frase, domanda=False)})
         registra("calendario-avviso", evento=chiave.split("|")[0][:3] + "…", ripetuto=ultima is not None)
 
 
@@ -1091,8 +1094,12 @@ def materiale_domanda(chiave):
     except Exception:  # noqa: BLE001
         return voce.get("dettaglio") or ""
     righe = [scheda.get("oggetto"), scheda.get("contesto"), scheda.get("domanda")]
-    righe += ["%s) %s" % (lettera, testo) for lettera, testo in (scheda.get("opzioni") or {}).items()]
-    if scheda.get("raccomanda"):
+    opzioni, dette = scheda.get("opzioni") or {}, modulo_cervello.opzioni_per_voce(scheda)
+    if dette != opzioni:   # deploy di prova: si spiegano le lettere che Ciro accetta, non quelle scritte (#131)
+        righe.append("Le risposte possibili sono solo queste, anche se il testo sopra usa altre lettere:")
+        dette["A"] = "%s: %s" % (dette["A"], opzioni[scheda["raccomanda"]])
+    righe += ["%s) %s" % (lettera, testo) for lettera, testo in dette.items()]
+    if scheda.get("raccomanda") and dette == opzioni:
         righe.append("La sessione consiglia: %s" % scheda["raccomanda"])
     if scheda.get("bloccato"):
         righe.append("Fermo finche' non arriva la risposta: %s" % scheda["bloccato"])
@@ -1323,8 +1330,8 @@ def giro_chat(adesso=None):
             frase = _senza_doppio_punto(_dentro(t("Ti ricordo il messaggio %s, da %s: %s."),
                                                 (numero, voce.get("mittente") or "?"), testo))
         _promemoria_chat[voce["chat_id"]] = adesso
-        _in_coda({"testo": frase, "da": "chat", "progetto": "chat", "quando": adesso})
-        _cervello.annota_avviso("chat", frase, domanda=False)
+        _in_coda({"testo": frase, "da": "chat", "progetto": "chat", "quando": adesso,
+                  "_al_via": lambda frase=frase: _cervello.annota_avviso("chat", frase, domanda=False)})
         if modulo_cervello.leggi_impostazioni().get("chat_nel_registro"):
             registra("chat-avviso", testo=frase)
         else:
@@ -1364,17 +1371,20 @@ def leggi_annunci():
 
 def scrivi_annunci(dati, adesso):
     dati["detti"] = {k: t_ for k, t_ in dati["detti"].items() if adesso - t_ < MEMORIA_ANNUNCI}
+    provvisorio = _file_annunci().with_suffix(".tmp")
     try:
-        _file_annunci().write_text(json.dumps(dati, ensure_ascii=False), encoding="utf-8")
+        provvisorio.write_text(json.dumps(dati, ensure_ascii=False), encoding="utf-8")
+        provvisorio.replace(_file_annunci())
     except OSError:
         pass
 
 
 def segna_annunciate(chiavi, adesso=None):
     adesso = time.time() if adesso is None else adesso
-    dati = leggi_annunci()
-    dati["detti"].update({chiave: adesso for chiave in chiavi})
-    scrivi_annunci(dati, adesso)
+    with _annunci_lock:
+        dati = leggi_annunci()
+        dati["detti"].update({chiave: adesso for chiave in chiavi})
+        scrivi_annunci(dati, adesso)
 
 
 def gia_annunciata(voce, detti, adesso):
@@ -1385,9 +1395,20 @@ def gia_annunciata(voce, detti, adesso):
     return detta >= adesso - (voce.get("secondi") or 0) or adesso - detta < RIPETUTA
 
 
+def in_volo():
+    """Le domande il cui annuncio e' in coda o gia' alla pagina, ma non ancora cominciato."""
+    with _coda_lock:
+        messaggi = _coda + [c["messaggio"] for c in _consegnati.values()]
+    return {chiave for m in messaggi for chiave in m.get("_chiavi") or m.get("chiavi") or ()}
+
+
 def giro_gruppo(voci, adesso=None):
     """Una volta ogni ora mette in coda le domande mai dette, tutte insieme."""
-    adesso = time.time() if adesso is None else adesso
+    with _annunci_lock:
+        _giro_gruppo(voci, time.time() if adesso is None else adesso)
+
+
+def _giro_gruppo(voci, adesso):
     ogni = avvisi_ogni()
     if not ogni or _cervello.silenzio():
         return
@@ -1395,11 +1416,12 @@ def giro_gruppo(voci, adesso=None):
     if dati["ultimo"] and 0 <= adesso - dati["ultimo"] < ogni * 60:
         return
     primo, dati["ultimo"] = not dati["ultimo"], adesso
+    altrove = in_volo()   # un'urgente che sta per essere detta da sola, o un elenco non ancora cominciato
     nuove = [] if primo else [v for v in voci if v.get("tipo") not in ("chat", "calendario")
                               and v.get("a_voce") is not False and not in_pausa(v.get("progetto"))
+                              and chiave_numero(v) not in altrove
                               and not gia_annunciata(v, dati["detti"], adesso)]
-    dati["detti"].update({chiave_numero(v): adesso for v in nuove})
-    scrivi_annunci(dati, adesso)
+    scrivi_annunci(dati, adesso)   # dette lo diventano quando la voce comincia (#132)
     if not nuove:
         return
     chiavi = [chiave_numero(v) for v in nuove]
@@ -1417,8 +1439,58 @@ NESSUNA_DOMANDA = 0
 RIATTIVO = -1   # «Riattivo gli avvisi?»: il tempo per rispondere parte quando la voce lo dice (#129)
 
 
-def voce_cominciata(numero):
-    """La pagina ha cominciato a dire la frase che porta questo numero."""
+CONSEGNATO_MAX = 10 * 60   # oltre, la pagina l'ha perso (chiusa, ricaricata): la domanda si ridice
+
+
+def messaggi_per_la_pagina():
+    """I messaggi da dire adesso. Restano in _consegnati finche' la voce non li comincia: solo
+    allora una domanda vale come annunciata e sentita (#132)."""
+    with _annunci_lock:
+        zitto = _cervello.silenzio()   # #117: gli avvisi aspettano in coda
+        with _coda_lock:
+            persi = [k for k, c in _consegnati.items() if time.time() - c["quando"] > CONSEGNATO_MAX]
+            persi = [_consegnati.pop(k)["messaggio"] for k in persi]
+        _rimetti_in_coda([m for m in persi if m.get("_chiavi")])
+        with _coda_lock:
+            presi = [m for m in _coda if not zitto or m.get("da") in PASSANO_IN_SILENZIO]
+            _coda[:] = [m for m in _coda if not any(m is p for p in presi)]
+        pronti = filtra_coda(presi) if presi else []
+        if not zitto and _cervello.silenzio():   # «3 spiega» e' arrivato mentre li preparavo
+            fermi = [m for m in pronti if m.get("da") not in PASSANO_IN_SILENZIO]
+            pronti = [m for m in pronti if not any(m is f for f in fermi)]
+            _rimetti_in_coda(fermi)
+        usciti = []
+        with _coda_lock:
+            adesso = time.time()
+            for messaggio in pronti:
+                identificativo = uuid.uuid4().hex[:12]
+                _consegnati[identificativo] = {"messaggio": messaggio, "quando": adesso}
+                usciti.append(dict({k: v for k, v in messaggio.items() if not k.startswith("_")},
+                                   id=identificativo, passa=messaggio.get("da") in PASSANO_IN_SILENZIO))
+    return usciti
+
+
+def _rimetti_in_coda(messaggi):
+    """Davanti agli altri, come erano prima di filtra_coda: si ricontrollano quando ripartono."""
+    originali = [o for m in messaggi for o in m.get("_originali") or [m]]
+    with _coda_lock:
+        _coda[:0] = [o for o in originali if not any(o is m for m in _coda)]
+
+
+def rimetti(identificativi):
+    """La pagina ridà gli avvisi che non ha cominciato a dire (silenzio, o Ciro spento)."""
+    with _annunci_lock:
+        with _coda_lock:
+            tornati = [_consegnati.pop(str(i), None) for i in (identificativi or [])[:50]]
+        _rimetti_in_coda([c["messaggio"] for c in tornati if c])
+
+
+def voce_cominciata(numero, identificativo=None):
+    """La pagina ha cominciato a dire questo messaggio: da adesso vale come detto."""
+    with _coda_lock:
+        consegnato = _consegnati.pop(str(identificativo), None) if identificativo else None
+    if consegnato and consegnato["messaggio"].get("_al_via"):
+        consegnato["messaggio"]["_al_via"]()
     if not isinstance(numero, int) or isinstance(numero, bool):
         return
     if numero == NESSUNA_DOMANDA:
@@ -1441,18 +1513,32 @@ def frase_gruppo(chiavi, voci):
         if voce.get("domanda_id"):
             return _messaggio_domanda(domande.leggi(voce["domanda_id"]))
         frase = _frase_avviso(voce)
-        _cervello.numeri.numero(voce["chiave"], frase=frase, detta=True)
+        _cervello.numeri.numero(voce["chiave"], frase=frase)
         frase = con_numero(frase, voce.get("numero"))
-        _cervello.annota_avviso(voce.get("progetto"), frase, domanda=voce.get("tipo") in ("domanda", "decisione"))
-        return dict(messaggio, testo=frase)
+        return dict(messaggio, testo=frase, _chiavi=[voce["chiave"]],
+                    _al_via=lambda: _domanda_detta(voce["chiave"], voce, frase))
     elenco = "; ".join("%s %s, %s" % (t("la"), numeri_parlati.parola(v["numero"], lingua()),
                                       v.get("progetto") or t("una sessione")) for v in aperte[:NOMINATE])
     if len(aperte) > NOMINATE:
         elenco += t(" e altre %d") % (len(aperte) - NOMINATE)
     frase = t("%d domande ti aspettano: %s. Per sentirne una, di' «domanda» e il numero.") % (len(aperte), elenco)
-    _cervello.annota_avviso(None, frase, domanda=False)   # un «sì» adesso non va a nessuna
+    chiavi = [v["chiave"] for v in aperte]
+    return {"testo": frase, "da": "raggruppate", "numero": NESSUNA_DOMANDA, "quando": time.time(),
+            "_chiavi": chiavi, "_al_via": lambda: _elenco_detto(chiavi, frase)}
+
+
+def _domanda_detta(chiave, voce, frase):
+    """La voce ha cominciato questa domanda: e' annunciata, e le si puo' rispondere."""
+    segna_annunciate([chiave])
+    _cervello.numeri.segna_detta(chiave)
+    _cervello.annota_avviso(voce.get("progetto"), frase, domanda=voce.get("tipo") in ("domanda", "decisione"))
+
+
+def _elenco_detto(chiavi, frase):
+    """La voce ha cominciato una frase con piu' domande: un «sì» adesso non va a nessuna."""
+    segna_annunciate(chiavi)
+    _cervello.annota_avviso(None, frase, domanda=False)
     _cervello.dimentica_sentite()
-    return {"testo": frase, "da": "raggruppate", "numero": NESSUNA_DOMANDA, "quando": time.time()}
 
 
 def giro_avvisi():
@@ -1476,21 +1562,19 @@ def giro_avvisi():
             continue
         if avvisi_ogni() and not voce.get("fermo"):
             continue  # la dice giro_gruppo, insieme alle altre
-        if gia_annunciata(voce, detti, adesso):
+        if gia_annunciata(voce, detti, adesso) or chiave_numero(voce) in in_volo():
             continue
         if time.time() - _ultimo_avviso.get(progetto, 0) < 90:
             continue  # stessa sessione appena annunciata (sessione e posta insieme)
         _ultimo_avviso[progetto] = time.time()
         frase = _frase_avviso(voce)
-        _cervello.numeri.numero(chiave_numero(voce), frase=frase, detta=True)
+        _cervello.numeri.numero(chiave_numero(voce), frase=frase)
         frase = _con_fermo(con_numero(frase, voce.get("numero")), voce.get("fermo"))
-        segna_annunciate([chiave_numero(voce)])
         with _coda_lock:
             if len(_coda) < 10:
                 _coda.append({"testo": frase, "da": "avvisi", "chiave": chiave, "numero": voce.get("numero"),
-                              "progetto": progetto, "quando": time.time()})
-        _cervello.annota_avviso(voce.get("progetto"), frase,
-                                domanda=voce.get("tipo") in ("domanda", "decisione"))
+                              "progetto": progetto, "quando": time.time(), "_chiavi": [chiave_numero(voce)],
+                              "_al_via": lambda voce=voce, frase=frase: _domanda_detta(chiave_numero(voce), voce, frase)})
         registra("avviso", testo=frase)
     _visti = set(chiavi)
     giro_gruppo(voci)
@@ -1525,6 +1609,7 @@ def filtra_coda(voci, attuali=None, adesso=None):
                 registra("errore-avvisi", errore=repr(errore)[:300])
                 messaggio = None
             if messaggio:
+                messaggio["_originali"] = [voce]
                 tenute.append(messaggio)
                 registra("avviso", testo=messaggio["testo"])
             continue
@@ -1551,11 +1636,11 @@ def filtra_coda(voci, attuali=None, adesso=None):
         progetti = [v.get("progetto") or t("una sessione") for v in da_decidere]
         frase = (t("Ci sono %d domande per te: da %s. Le trovi a sinistra; dimmi da quale parto.")
                  % (len(da_decidere), _elenco(progetti)))
+        chiavi = [c for v in da_decidere for c in v.get("_chiavi") or ()]
         tenute = [v for v in tenute if v not in da_decidere] + [
-            {"testo": frase, "da": "riassunto", "numero": NESSUNA_DOMANDA, "quando": adesso}]
-        # una risposta breve adesso non deve andare a una domanda mai letta
-        _cervello.dimentica_sentite()
-        _cervello.ultimo_detto = {"tipo": "avviso", "id": None, "ora": adesso}
+            {"testo": frase, "da": "riassunto", "numero": NESSUNA_DOMANDA, "quando": adesso, "_chiavi": chiavi,
+             "_originali": [o for v in da_decidere for o in v.get("_originali") or [v]],
+             "_al_via": lambda: _elenco_detto(chiavi, frase)}]
         registra("coda-riassunta", testo=frase)
     return tenute
 
@@ -1664,6 +1749,11 @@ def _in_coda(voce):
 
 
 def _metti_in_attesa(scheda):
+    with _annunci_lock:   # giro_gruppo non la vede finche' il suo annuncio non e' in coda (#132)
+        _annuncia_scheda(scheda)
+
+
+def _annuncia_scheda(scheda):
     try:
         scheda = domande.passa(scheda["id"], "in-attesa", "ciro", "detta a voce")
     except (domande.PassaggioNonAmmesso, domande.SchedaNonTrovata):
@@ -1678,19 +1768,24 @@ def _metti_in_attesa(scheda):
         _cervello.aggiungi_domanda(scheda)
         registra("domanda-raggruppata", domanda_id=scheda["id"])
         return  # nel pannello subito, a voce con giro_gruppo
-    segna_annunciate([scheda["id"]])
+    _cervello.aggiungi_domanda(scheda)
     messaggio = _messaggio_domanda(scheda)
     _in_coda(messaggio)
     registra("domanda", domanda_id=scheda["id"], testo=messaggio["testo"])
 
 
 def _messaggio_domanda(scheda):
-    """La domanda strutturata da dire, gia' annotata: le risposte brevi vanno a lei."""
+    """La domanda strutturata da dire. Le risposte brevi vanno a lei da quando la voce la comincia."""
     numero = _cervello.numeri.numero(scheda["id"], progetto=scheda.get("progetto"), domanda_id=scheda["id"],
-                                     frase=frase_domanda(scheda), detta=True)
+                                     frase=frase_domanda(scheda))
     frase = _con_fermo(con_numero(frase_domanda(scheda), numero), fermo_scheda(scheda))
-    _cervello.annota_domanda(scheda, frase)
-    return {"testo": frase, "da": "domande", "tipo": "domanda", "progetto": scheda.get("progetto"), "numero": numero,
+
+    def al_via():
+        segna_annunciate([scheda["id"]])
+        _cervello.numeri.segna_detta(scheda["id"])
+        _cervello.annota_domanda(scheda, frase)
+    return {"_al_via": al_via, "_chiavi": [scheda["id"]], "testo": frase, "da": "domande",
+            "tipo": "domanda", "progetto": scheda.get("progetto"), "numero": numero,
             "domanda_id": scheda["id"], "opzioni": modulo_cervello.opzioni_per_voce(scheda),
             "operazione": scheda.get("operazione"), "nome_credenziale": nome_credenziale(scheda)}
 
@@ -1713,8 +1808,8 @@ def _consegna_automatica(scheda, esito):
     frase = t("Ho risposto %s a %s, per la tua regola: %s.") % (
         esito["scelta"], scheda.get("progetto"), _testo_parlabile(esito.get("motivo") or ""))
     _in_coda({"testo": frase, "da": "domande", "tipo": "automatica",
-              "progetto": scheda.get("progetto"), "domanda_id": scheda["id"]})
-    _cervello.annota_automatica(scheda, frase)
+              "progetto": scheda.get("progetto"), "domanda_id": scheda["id"],
+              "_al_via": lambda: _cervello.annota_automatica(scheda, frase)})
     registra("risposta-automatica", domanda_id=scheda["id"], scelta=esito["scelta"],
              regola=esito.get("regola"))
 
@@ -2467,12 +2562,7 @@ class Gestore(BaseHTTPRequestHandler):
             if muto():  # zitto: i messaggi restano in coda per dopo
                 self._invia(200, json.dumps({"messaggi": [], "muto": True}))
                 return
-            zitto = _cervello.silenzio()   # #117: gli avvisi aspettano in coda
-            with _coda_lock:
-                messaggi = [m for m in _coda if not zitto or m.get("da") in PASSANO_IN_SILENZIO]
-                _coda[:] = [m for m in _coda if m not in messaggi]
-            messaggi = filtra_coda(messaggi)
-            self._invia(200, json.dumps({"messaggi": messaggi, "muto": False}))
+            self._invia(200, json.dumps({"messaggi": messaggi_per_la_pagina(), "muto": False}))
         elif percorso == "/api/versione":
             self._invia(200, json.dumps({"versione": versione()}))
         elif percorso == "/api/estensione":
@@ -2571,8 +2661,12 @@ class Gestore(BaseHTTPRequestHandler):
                 registra("pagina-" + re.sub(r"[^a-z-]", "", str(dato.get("tipo") or "evento"))[:30],
                          dettaglio=str(dato.get("dettaglio") or "")[:500])
                 self._invia(200, json.dumps({"ok": True}))
-            elif percorso == "/api/sentita":   # la voce comincia a leggere la domanda con questo numero
-                voce_cominciata(json.loads(corpo or b"{}").get("numero"))
+            elif percorso == "/api/sentita":   # la voce comincia a dire questo messaggio
+                dato = json.loads(corpo or b"{}")
+                voce_cominciata(dato.get("numero"), dato.get("id"))
+                self._invia(200, json.dumps({"ok": True}))
+            elif percorso == "/api/rimetti":   # avvisi non cominciati: si diranno dopo (#132)
+                rimetti(json.loads(corpo or b"{}").get("id"))
                 self._invia(200, json.dumps({"ok": True}))
             elif percorso == "/api/consumi":
                 salva_consumo(json.loads(corpo or b"{}"))

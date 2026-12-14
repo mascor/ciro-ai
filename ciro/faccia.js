@@ -382,19 +382,30 @@ function caricaVoce(testo) {
   return promessa;
 }
 
-// numero: la domanda che questa frase legge; il server lo sa quando la voce comincia davvero (#121)
-function di(testo, numero) {
+// avviso: il messaggio del server che questa frase dice ({numero, id, passa}); il server lo conta
+// come detto solo quando la voce comincia davvero (#121, #132)
+function di(testo, avviso) {
   if (!paginaAttiva) return; // seconda scheda: zitta, la voce la fa l'altra
   const pulito = (testo || "").trim();
   if (!pulito || !sveglia || muto) return; // spento o zitto: resta solo nella chat
-  dividiFrasi(pulito).forEach((frase, i) => coda.push({ testo: frase, audio: null, numero: i ? null : numero }));
+  const dato = avviso && typeof avviso === "object" ? avviso : null;
+  dividiFrasi(pulito).forEach((frase, i) => coda.push({ testo: frase, audio: null, avviso: dato, primo: i === 0 }));
   if (!inCorso) prossimo();
 }
 
-function segnaSentita(numero) {
+function segnaSentita({ numero, id }) {
   fetch("/api/sentita", { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ numero }) }).catch(() => { /* server non raggiungibile: Ciro chiedera' quale */ });
+    body: JSON.stringify({ numero, id }) }).catch(() => { /* server non raggiungibile: Ciro chiedera' quale */ });
 }
+
+// Gli avvisi non ancora cominciati tornano al server, che li ridà quando si puo' parlare (#132)
+function rimettiAvvisi(voci) {
+  const id = voci.filter((v) => v.primo && v.avviso && v.avviso.id).map((v) => v.avviso.id);
+  if (!id.length) return;
+  fetch("/api/rimetti", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id }) }).catch(() => { /* restano nel pannello */ });
+}
+const deveTacere = (voce) => silenzio && voce.avviso && !voce.avviso.passa;
 
 async function prossimo() {
   if (!coda.length) {
@@ -414,8 +425,12 @@ async function prossimo() {
   if (coda.length && !coda[0].audio) coda[0].audio = caricaVoce(coda[0].testo); // la prossima, intanto
   try {
     const audio = await voce.audio;
-    if (Number.isInteger(voce.numero)) segnaSentita(voce.numero);
-    await riproduci(audio);
+    if (!sveglia || deveTacere(voce)) { // spento, o «3 spiega», mentre la voce si preparava
+      rimettiAvvisi([voce]);
+    } else {
+      if (voce.primo && voce.avviso) segnaSentita(voce.avviso);
+      await riproduci(audio);
+    }
   } catch (errore) {
     console.warn(errore);
     evento("errore-voce", errore && errore.message);
@@ -519,6 +534,7 @@ function spegni() {
   interruttore.setAttribute("aria-pressed", "false");
   interruttoreTesto.textContent = T("Spento");
   scena.classList.add("dorme");
+  rimettiAvvisi(coda);
   coda.length = 0; // niente frasi in sospeso mentre dorme
   if (sorgente) {
     try { sorgente.stop(); } catch (errore) { /* gia' finita */ }
@@ -764,7 +780,8 @@ function interrompiCiro(adesso) {
   interrottoAlle = adesso;
   apriFinestra();   // chi interrompe sta gia' parlando con Ciro
   fotogrammiSopra = 0;
-  coda.length = 0;
+  const avvisi = coda.splice(0);
+  setTimeout(() => rimettiAvvisi(avvisi), 20000); // non si perdono, ma nemmeno ti parlano sopra (#132)
   if (sorgente) {
     try { sorgente.stop(); } catch (errore) { /* gia' finita */ }
   }
@@ -887,7 +904,11 @@ async function chiediAlCervello(testo, livello, pause) {
     });
     if (!risposta.ok) throw new Error("cervello non disponibile");
     const dato = await risposta.json();
-    if (dato.silenzio) coda.length = 0;   // «3 spiega»: gli avvisi gia' arrivati qui non si dicono
+    if ("silenzio" in dato) disegnaSilenzio(dato.silenzio);
+    if (dato.silenzio) { // «3 spiega»: gli avvisi gia' arrivati qui si diranno dopo
+      rimettiAvvisi(coda);
+      coda.length = 0;
+    }
     const frase = (dato.risposta || "").trim();
     if (!frase) { // solo un grazie o un saluto: Ciro non risponde
       scriviDialogo("lui", "");
@@ -1918,13 +1939,17 @@ async function controllaMessaggi() {
     const { messaggi, muto: zitto } = await risposta.json();
     muto = Boolean(zitto);
     for (const messaggio of messaggi) {
+      if (!sveglia || deveTacere({ avviso: messaggio })) { // partito prima di «3 spiega», arrivato dopo
+        rimettiAvvisi([{ primo: true, avviso: messaggio }]);
+        continue;
+      }
       segnalaAttivita();
       if (messaggio.operazione === "credenziali" && messaggio.domanda_id) {
         mostraCredenziale({ domanda_id: messaggio.domanda_id, progetto: messaggio.progetto,
                             testo: messaggio.testo, nome_credenziale: messaggio.nome_credenziale });
       }
       aggiungiMessaggio("lui", messaggio.testo, true);
-      di(messaggio.testo, messaggio.numero);
+      di(messaggio.testo, messaggio);
       eseguiComando(messaggio);
     }
   } catch (errore) {
