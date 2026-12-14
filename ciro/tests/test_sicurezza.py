@@ -155,11 +155,14 @@ class TestRisposteSicure(BaseRisposte):
     def test_risposta_alla_domanda_appena_letta_parte_subito(self):
         # 19/11/2026: «sì» detto due volte; la domanda era l'ultima letta da Ciro
         self.c.annota_avviso("atlas", "Atlas chiede: pubblico?")
-        self.c.annota_avviso("contoso", "Contoso chiede: procedo?")   # read last
-        self.uscita_modello = "AZIONE: invia | a=contoso | tipo=decisione | oggetto=Risposta | testo=Sì"
+        self.c.annota_avviso("contoso", "Contoso chiede: procedo?")
+        for progetto in ("atlas", "contoso"):
+            self.c.numeri.numero("%s|domanda|x" % progetto, progetto=progetto, detta=True)
+        self.c.sentite = [("atlas|domanda|x", time.time() - 20), ("contoso|domanda|x", time.time() - 10)]
         esito = self.c.chiedi("sì")
         self.assertTrue(esito["mandato"], esito)
         self.assertEqual(len(self.messaggi_a("contoso")), 1)
+        self.assertEqual(self.messaggi_a("atlas"), [])
 
     def test_messaggio_da_confermare_si_legge_tutto(self):
         testo = "fai il backup del database e poi " + "controlla i log di ogni servizio, " * 4

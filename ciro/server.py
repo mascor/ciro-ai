@@ -1301,7 +1301,7 @@ def giro_avvisi():
         frase = con_numero(frase, voce.get("numero"))
         with _coda_lock:
             if len(_coda) < 10:
-                _coda.append({"testo": frase, "da": "avvisi", "chiave": chiave,
+                _coda.append({"testo": frase, "da": "avvisi", "chiave": chiave, "numero": voce.get("numero"),
                               "progetto": progetto, "quando": time.time()})
         _cervello.annota_avviso(voce.get("progetto"), frase,
                                 domanda=voce.get("tipo") in ("domanda", "decisione"))
@@ -1475,7 +1475,7 @@ def _metti_in_attesa(scheda):
     numero = _cervello.numeri.numero(scheda["id"], progetto=scheda.get("progetto"), domanda_id=scheda["id"],
                                      frase=frase_domanda(scheda), detta=True)
     frase = con_numero(frase_domanda(scheda), numero)
-    _in_coda({"testo": frase, "da": "domande", "tipo": "domanda", "progetto": scheda.get("progetto"),
+    _in_coda({"testo": frase, "da": "domande", "tipo": "domanda", "progetto": scheda.get("progetto"), "numero": numero,
               "domanda_id": scheda["id"], "opzioni": modulo_cervello.opzioni_per_voce(scheda),
               "operazione": scheda.get("operazione"), "nome_credenziale": nome_credenziale(scheda)})
     _cervello.annota_domanda(scheda, frase)
@@ -2352,6 +2352,11 @@ class Gestore(BaseHTTPRequestHandler):
                 dato = json.loads(corpo or b"{}")
                 registra("pagina-" + re.sub(r"[^a-z-]", "", str(dato.get("tipo") or "evento"))[:30],
                          dettaglio=str(dato.get("dettaglio") or "")[:500])
+                self._invia(200, json.dumps({"ok": True}))
+            elif percorso == "/api/sentita":   # la voce comincia a leggere la domanda con questo numero
+                numero = json.loads(corpo or b"{}").get("numero")
+                if isinstance(numero, int):
+                    _cervello.segna_sentita(numero)
                 self._invia(200, json.dumps({"ok": True}))
             elif percorso == "/api/consumi":
                 salva_consumo(json.loads(corpo or b"{}"))

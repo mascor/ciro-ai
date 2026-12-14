@@ -382,12 +382,18 @@ function caricaVoce(testo) {
   return promessa;
 }
 
-function di(testo) {
+// numero: la domanda che questa frase legge; il server lo sa quando la voce comincia davvero (#121)
+function di(testo, numero) {
   if (!paginaAttiva) return; // seconda scheda: zitta, la voce la fa l'altra
   const pulito = (testo || "").trim();
   if (!pulito || !sveglia || muto) return; // spento o zitto: resta solo nella chat
-  for (const frase of dividiFrasi(pulito)) coda.push({ testo: frase, audio: null });
+  dividiFrasi(pulito).forEach((frase, i) => coda.push({ testo: frase, audio: null, numero: i ? null : numero }));
   if (!inCorso) prossimo();
+}
+
+function segnaSentita(numero) {
+  fetch("/api/sentita", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ numero }) }).catch(() => { /* server non raggiungibile: Ciro chiedera' quale */ });
 }
 
 async function prossimo() {
@@ -408,6 +414,7 @@ async function prossimo() {
   if (coda.length && !coda[0].audio) coda[0].audio = caricaVoce(coda[0].testo); // la prossima, intanto
   try {
     const audio = await voce.audio;
+    if (Number.isInteger(voce.numero)) segnaSentita(voce.numero);
     await riproduci(audio);
   } catch (errore) {
     console.warn(errore);
@@ -1889,7 +1896,7 @@ async function controllaMessaggi() {
                             testo: messaggio.testo, nome_credenziale: messaggio.nome_credenziale });
       }
       aggiungiMessaggio("lui", messaggio.testo, true);
-      di(messaggio.testo);
+      di(messaggio.testo, messaggio.numero);
       eseguiComando(messaggio);
     }
   } catch (errore) {

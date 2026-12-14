@@ -421,6 +421,10 @@ SI_CORTI = {"si", "sì", "yes", "s", "esse", "es", "y"}
 NO_CORTI = {"no", "n", "enne", "en"}
 NUMERO_E_LETTERA_RE = re.compile(r"^(\d{1,2})([a-esn])$")   # «3S», «3b»
 
+APPENA_COMINCIATA = 2.5   # secondi: troppo pochi per aver capito una domanda e risposto
+# una domanda con le opzioni scritte nel testo: «(A/B)», «A) ... B) ...»
+OPZIONI_NEL_TESTO_RE = re.compile(r"\bA\s*/\s*B\b|\bA\s*[).:=].*\bB\s*[).:=]|\bA o B\b", re.S)
+
 
 def nome_opzione(lettera):
     return per_lingua(NOMI_OPZIONE, NOMI_OPZIONE_EN).get(lettera, lettera)
@@ -667,6 +671,9 @@ class Cervello:
         # cosa ha detto Ciro per ultimo: le risposte brevi («sì», «A», «rispondi B»)
         # vanno solo li'. tipo: domanda, automatica, avviso, proposta, mandato
         self.ultimo_detto = None
+        self.sentite = []          # [(chiave, quando)]: domande lette davvero dalla voce, in ordine (#121)
+        self.risposte_libere = {}  # chiave -> quando: risposte gia' mandate a domande del terminale
+        self.domanda_di_ciro = 0   # quando Ciro (il modello) ha chiuso la sua risposta con una domanda
         self.collaudo = None          # calibrazione guidata (collaudo.Collaudo), se c'e'
         self.ultimo_livello = None    # livello del microfono dell'ultima frase (dalla pagina)
         self.ultime_pause = None      # pause dentro l'ultima frase, in ms (dalla pagina)
@@ -776,6 +783,7 @@ class Cervello:
             x for x in (nome_opzione(scelta), testo_opzione) if x), True)
 
     def _detto(self, testo, risposta, mandato):
+        self.domanda_di_ciro = 0
         self.storico += [("io", testo), ("faccia", risposta)]
         self.storico = self.storico[-80:]
         return {"risposta": risposta, "azione": None, "mandato": mandato}
@@ -926,8 +934,11 @@ class Cervello:
         trovata = LETTERA_RE.match(detto)
         if trovata:
             lettera, progetto = trovata.group(1).upper(), trovata.group(2)
-        elif detto in ("si", "sì", "no", "yes"):
-            lettera = "no" if detto == "no" else "si"
+        if detto in SI_CORTI | NO_CORTI:   # «S», «esse», «no»
+            lettera, progetto = "no" if detto in NO_CORTI else "si", None
+        nuda = self._risposta_nuda(lettera, progetto, testo, detto_parole)
+        if nuda is not None:
+            return nuda
         if lettera is None:
             lettera = self._lettera_da_parole(detto_parole)   # «procedi» al posto di «A»
         # errori tipici di questa voce (profilo): si chiede conferma invece di indovinare
@@ -977,9 +988,55 @@ class Cervello:
         self.lettera_sospesa = lettera
         return self._detto(testo, self._quale_domanda(), False)
 
+    def _domande_numerate(self):
+        """Le domande aperte a cui si risponde per numero (non i messaggi di Chat, non gli appuntamenti)."""
+        return [v for v in self.numeri.elenco()
+                if not str(v.get("chiave", "")).startswith(("chat|", "calendario|"))]
+
+    def segna_sentita(self, numero):
+        """La voce ha cominciato a leggere questa domanda (lo dice la pagina). Un avviso solo messo
+        in coda non conta: l'utente puo' non averlo ancora sentito (#121)."""
+        voce = self.numeri.cerca(numero)
+        if voce:
+            self.sentite = [s for s in self.sentite if s[0] != voce["chiave"]][-4:] + [(voce["chiave"], time.time())]
+
+    def _ultima_sentita(self, aperte):
+        """L'ultima domanda letta a voce negli ultimi 2 minuti. None se ne e' appena cominciata
+        un'altra: la risposta potrebbe essere ancora per quella di prima."""
+        adesso = time.time()
+        per_chiave = {v["chiave"]: v for v in aperte}
+        recenti = [(c, quando) for c, quando in self.sentite
+                   if c in per_chiave and adesso - quando <= CORREZIONE_SECONDI]
+        if not recenti or (len(recenti) > 1 and adesso - recenti[-1][1] < APPENA_COMINCIATA):
+            return None
+        return per_chiave[recenti[-1][0]]
+
+    def _risposta_nuda(self, lettera, progetto, testo, detto):
+        """«no», «S», «B» senza numero, quando aspetta anche una sessione nel terminale (#121).
+        A chi va lo decide questo codice, mai il modello: una sola domanda aperta, gia' sentita o
+        vista, oppure l'ultima che la voce ha letto davvero; se non e' chiaro, chiede quale."""
+        if lettera is None or progetto or self.azione_in_attesa:
+            return None
+        aperte = self._domande_numerate()
+        libere = [v for v in aperte if not v.get("domanda_id")]
+        if not libere:
+            return None   # solo domande strutturate: le regole di sempre
+        if time.time() - self.domanda_di_ciro <= CORREZIONE_SECONDI and lettera in ("si", "no"):
+            return None   # Ciro ha appena fatto una domanda sua: «sì» e' per lui
+        if lettera not in ("si", "no"):
+            # una lettera vale solo se qualche domanda aperta ha delle opzioni: «ah» non e' una A
+            if not any(v.get("domanda_id") or OPZIONI_NEL_TESTO_RE.search(v.get("testo") or "") for v in aperte):
+                return None
+        voce = self._ultima_sentita(aperte) or (aperte[0] if len(aperte) == 1 else None)
+        if voce:
+            if time.time() - self.risposte_libere.get(voce["chiave"], 0) <= CORREZIONE_SECONDI:
+                return self._detto(testo, t("Già mandata."), False)   # la sessione non l'ha ancora letta
+            return self._rispondi_numerata(voce, lettera, testo, detto)
+        self.lettera_sospesa = lettera
+        return self._detto(testo, self._quale_domanda(), False)
+
     def _quale_domanda(self):
-        # solo le domande delle sessioni: un messaggio di Chat non si risponde per numero
-        aperte = [v for v in self.numeri.elenco() if not str(v.get("chiave", "")).startswith("chat|")]
+        aperte = self._domande_numerate()   # un messaggio di Chat non si risponde per numero
         if not aperte:
             return t("Per quale progetto?")
         return t("Quale domanda? %s.") % "; ".join(
@@ -1064,6 +1121,7 @@ class Cervello:
                 return self._detto(testo, self._non_ce(numero), False)
             # «domanda tre»: la ridice, e le risposte brevi vanno a lei
             self.numeri.segna_detta(voce["chiave"])
+            self.sentite = [(voce["chiave"], time.time())]
             if voce.get("domanda_id"):
                 self.domanda_corrente = voce["domanda_id"]
                 self.ultimo_detto = {"tipo": "richiamata", "id": voce["domanda_id"], "ora": time.time()}
@@ -1105,6 +1163,7 @@ class Cervello:
             # una risposta va solo a una domanda che l'utente ha sentito o ha avuto davanti
             # sullo schermo (server.segna_viste, #115): altrimenti prima la dico
             self.numeri.segna_detta(voce["chiave"])
+            self.sentite = [(voce["chiave"], time.time())]
             if voce.get("domanda_id"):
                 self.domanda_corrente = voce["domanda_id"]
                 self.ultimo_detto = {"tipo": "richiamata", "id": voce["domanda_id"], "ora": time.time()}
@@ -1127,7 +1186,12 @@ class Cervello:
         esito = self._invia({"a": progetto, "tipo": "decisione", "oggetto": "risposta: %s" % detta,
                              "testo": corpo})
         self.ultimo_detto = {"tipo": "mandato", "id": progetto, "ora": time.time()}
-        return self._detto(testo, esito, esito.startswith(t("Mandato")))
+        mandato = esito == t("Mandato a %s.") % progetto
+        if mandato:
+            self.risposte_libere[voce["chiave"]] = time.time()
+            self.domande_aperte.pop(progetto, None)
+            esito = t("Mandato a %s: %s.") % (progetto, detta)   # se e' sbagliato lo senti subito
+        return self._detto(testo, esito, mandato or esito.startswith(t("Mandato")))
 
     def _cosa_mi_sono_perso(self, testo, prima):
         detto = re.sub(r"[^\w\s']+", " ", (testo or "").lower().replace("’", "'"))
@@ -1648,11 +1712,11 @@ class Cervello:
                 esito = self._invia(azione)
                 self.storico.append(("faccia", esito))
                 return {"risposta": esito, "azione": azione, "mandato": esito.startswith(t("Mandato"))}
-            ultimo = self.ultimo_detto or {}
-            appena_letta = (ultimo.get("tipo") == "avviso" and ultimo.get("id") == casella
-                            and time.time() - ultimo.get("ora", 0) <= CORREZIONE_SECONDI)
+            aperte = self._domande_numerate()
+            appena_letta = (self._ultima_sentita(aperte) or {}).get("progetto") == casella
+            altre = {v.get("progetto") for v in aperte} | set(self.domande_aperte)
             if (casella and azione["tipo"] == "decisione" and casella in self.domande_aperte
-                    and (len(self.domande_aperte) == 1 or self._nomina(casella, testo) or appena_letta)):
+                    and (altre == {casella} or self._nomina(casella, testo) or appena_letta)):
                 # risposta a una domanda che Ciro gli ha appena riportato: parte subito,
                 # con le sue parole (non quelle del modello)
                 self.domande_aperte.pop(casella, None)
@@ -1685,6 +1749,7 @@ class Cervello:
         else:
             self.azione_in_attesa = None
 
+        self.domanda_di_ciro = time.time() if azione is None and risposta.endswith("?") else 0
         self.storico.append(("faccia", risposta))
         self.storico = self.storico[-80:]
         return {"risposta": risposta or t("Non ho una risposta."), "azione": azione, "mandato": False}
