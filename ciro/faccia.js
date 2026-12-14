@@ -957,9 +957,13 @@ function coloreCasella(account) {
   return COLORI_CASELLE[h % COLORI_CASELLE.length];
 }
 
-function gruppo(titolo, quanti) {
+function gruppo(titolo, quanti, tinta) {
   const li = document.createElement("li");
   li.className = "gruppo";
+  if (tinta) {
+    li.classList.add("tinto");
+    li.style.setProperty("--tinta", tinta);
+  }
   const a = document.createElement("span");
   a.textContent = titolo;
   const b = document.createElement("span");
@@ -1123,8 +1127,15 @@ function disegnaAttese(elenco) {
   // i messaggi di Chat urgenti (giudicati da DeepSeek) stanno in cima, gia' aperti
   const urgenti = chat.filter((a) => a.urgente);
   const altri = chat.filter((a) => !a.urgente);
-  if (sessioni.length) pannelloAttese.appendChild(gruppo(T("Domande delle sessioni"), sessioni.length));
-  disegnaDomande(sessioni);
+  // issue #104: divise negli stessi gruppi delle sessioni, nello stesso ordine e colore
+  const nomi = [...gruppiNoti, ""];
+  const gruppoDi = (a) => (nomi.includes(a.gruppo) ? a.gruppo : "");
+  for (const nome of nomi) {
+    const voci = sessioni.filter((a) => gruppoDi(a) === nome);
+    if (!voci.length) continue;
+    pannelloAttese.appendChild(gruppo(nome || T("Altre"), voci.length, nome && tintaDi(nome)));
+    disegnaDomande(voci, nome && tintaDi(nome));
+  }
   pannelloAttese = colonnaChat;
   if (urgenti.length) {
     pannelloAttese.appendChild(gruppo(T("Urgenti in Google Chat"), urgenti.length));
@@ -1135,20 +1146,41 @@ function disegnaAttese(elenco) {
     disegnaCaselle(altri);
   }
   pannelloAttese = colonnaDomande;
+  adattaAttese();
   colonnaDomande.scrollTop = scorriDomande;
   colonnaChat.scrollTop = scorriChat;
 }
 
-function disegnaDomande(elenco) {
+// Testo grande quanto permette lo schermo (anche una TV vista da lontano): si riduce
+// solo se serve a far entrare tutte le voci; sotto il minimo la colonna scorre.
+function adattaAttese() {
+  const massimo = Math.max(18, Math.min(40, Math.round(innerWidth * 0.0158)));
+  const minimo = Math.max(16, Math.round(innerWidth * 0.0094));
+  const prove = [[massimo, 5]];
+  for (let px = massimo - 1; px >= minimo; px--) prove.push([px, 3]);
+  prove.push([minimo, 2]);
+  for (const colonna of [colonnaDomande, colonnaChat]) {
+    for (const [px, righe] of prove) {
+      colonna.style.fontSize = px + "px";
+      colonna.style.setProperty("--righe", righe);
+      if (colonna.scrollHeight <= colonna.clientHeight + 1) break;
+    }
+  }
+}
+window.addEventListener("resize", adattaAttese);
+
+function disegnaDomande(elenco, tinta) {
   for (const attesa of elenco) {
     const riga = document.createElement("li");
+    if (tinta) riga.style.setProperty("--tinta", tinta);
     const diChat = attesa.tipo === "chat";
     const diCalendario = attesa.tipo === "calendario";
     riga.className = "attesa " + (attesa.tipo === "domanda" ? "" : diCalendario ? "calendario"
       : diChat ? "chat" : "posta") +
       (diChat && attesa.urgente ? " urgente" : "") +
       (diChat || diCalendario ? "" : " lampeggia");   // issue #50: una sessione ti aspetta
-    riga.title = diChat ? (attesa.motivo || attesa.testo || "") : T("Clicca per rispondere a %s", attesa.progetto);
+    riga.title = diChat ? (attesa.motivo || attesa.testo || "")
+      : (attesa.testo ? attesa.testo + "\n" : "") + (diCalendario ? "" : T("Clicca per rispondere a %s", attesa.progetto));
     const testa = document.createElement("div");
     testa.className = "attesa-testa";
     const progetto = document.createElement("b");
@@ -1176,7 +1208,7 @@ function disegnaDomande(elenco) {
     if (attesa.chiave) quando.appendChild(bottoneChiudi(attesa));
     testa.append(progetto, quando);
     const testo = document.createElement("p");
-    testo.textContent = attesa.testo;
+    testo.textContent = attesa.testo_breve || attesa.testo;
     riga.append(testa, testo);
     // appuntamento rosso: «Lo gestisco» ferma gli avvisi di quell'evento (#29)
     if (diCalendario && !attesa.non_aggiornato && attesa.calendario_id) {
@@ -1376,16 +1408,22 @@ function tintaDi(testo) {
 }
 
 // Tutte le sessioni sempre visibili, senza scorrere: prima riduco le righe di
-// sintesi da 3 a 1, poi la grandezza del testo (da 15 px fino a 8 px).
+// sintesi da 3 a 1, poi la grandezza del testo (da 15 px, 24 su una TV Full HD), poi
+// nascondo la sintesi e riparto dal testo grande (fino a 8 px).
 const pannelloDestra = document.getElementById("pannello-destra");
 function adattaSessioni() {
   const entra = () => pannelloSessioni.scrollHeight <= pannelloSessioni.clientHeight + 1;
   const prove = [];
-  for (const righe of [3, 2]) prove.push([15, righe]);
-  for (let px = 15; px >= 8; px -= 0.5) prove.push([px, 1]);
+  const massimo = Math.max(15, Math.min(30, Math.round(innerWidth * 0.0125)));
+  for (const righe of [3, 2]) prove.push([massimo, righe]);
+  // sotto questa misura, da lontano, e' meglio togliere la sintesi e tenere grandi i nomi
+  const leggibile = innerWidth * 0.0083;
+  for (let px = massimo; px >= leggibile; px -= 0.5) prove.push([px, 1]);
+  for (let px = massimo; px >= 8; px -= 0.5) prove.push([px, 0]);
   for (const [px, righe] of prove) {
     pannelloSessioni.style.fontSize = px + "px";
-    pannelloSessioni.style.setProperty("--righe", righe);
+    pannelloSessioni.style.setProperty("--righe", righe || 1);
+    pannelloSessioni.classList.toggle("senza-sintesi", !righe);
     if (entra()) return;
   }
 }
@@ -1477,8 +1515,8 @@ function disegnaQuadro(dati) {
   if (fine >= 500 && fine <= 1500) fineFrase = fine;
   const ecoProfilo = dati.microfono && Number(dati.microfono.eco);
   if (ecoProfilo > 0) ecoCalibrata = ecoProfilo;
-  disegnaAttese(dati.attese || []);
   gruppiNoti = dati.gruppi || [];
+  disegnaAttese(dati.attese || []);
   disegnaSessioni(dati.sessioni || []);
   // dopo un ricaricamento: una credenziale ancora chiesta riapre il campo
   const credenziale = (dati.attese || []).find((a) => a.operazione === "credenziali" && a.domanda_id);

@@ -105,7 +105,6 @@ const EN_UI = {
   "Non salvata: %s. Riscrivila.": "Not saved: %s. Type it again.",
   "Il server non risponde. Riscrivila.": "The server is not answering. Type it again.",
   // waiting list in groups (19/11/2026)
-  "Domande delle sessioni": "Session questions",
   "Urgenti in Google Chat": "Urgent in Google Chat",
   "Appuntamenti rossi": "Red appointments",
   "tra %s min": "in %s min",
