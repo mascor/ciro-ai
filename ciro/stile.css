@@ -270,7 +270,7 @@ html, body {
 #pannello-destra #pannello-sessioni li { grid-template-columns: .67em 1fr; gap: .67em; }
 #pannello-destra #pannello-sessioni .pallino-sessione { width: .67em; height: .67em; margin-top: .45em; }
 #pannello-destra #pannello-sessioni .nome { font-size: 1.27em; }
-#pannello-destra #pannello-sessioni li.con-proprietario {
+#pannello-destra #pannello-sessioni li.con-gruppo {
   border-left: 3px solid hsl(var(--tinta) 55% 58% / .75);
   margin-left: -.6em;
   padding-left: calc(.6em - 3px);
@@ -375,7 +375,7 @@ html, body {
   box-shadow: 0 0 0 1px rgba(244, 185, 66, .55);
   animation: richiamo 2.4s ease-in-out infinite;
 }
-#pannello-destra #pannello-sessioni li.attende.con-proprietario {
+#pannello-destra #pannello-sessioni li.attende.con-gruppo {
   border-radius: 0 .5em .5em 0;
   padding-left: calc(.6em - 3px);
 }
@@ -386,10 +386,6 @@ html, body {
 }
 @media (prefers-reduced-motion: reduce) {
   #pannello-destra #pannello-sessioni li.attende { animation: none; box-shadow: 0 0 0 2px rgba(244, 185, 66, .8); }
-}
-#pannello-destra #pannello-sessioni .proprietario {
-  color: hsl(var(--tinta) 70% 78%);
-  font-weight: 500;
 }
 #pannello-destra #pannello-sessioni .mini { font-size: .93em; margin-top: .05em; }
 #pannello-destra #pannello-sessioni .domanda {
@@ -1000,9 +996,9 @@ button {
    le regole della pagina stretta più in alto. */
 @media (min-width: 861px) {
   #scena {
-    --fascia: clamp(300px, 28vw, 460px);
+    --fascia: clamp(330px, 34vw, 700px);
     --destra: calc(100vw - var(--fascia));
-    --ciro: clamp(150px, 21vh, 250px);          /* altezza della figura */
+    --ciro: clamp(170px, 26vh, 320px);          /* altezza della figura */
     --zona-ciro: calc(var(--ciro) + 44px);      /* figura + riga dello stato */
     padding: 0;
     background:
@@ -1158,4 +1154,91 @@ button {
   /* «Ti aspettano» resta ben visibile anche quando Ciro dorme */
   #scena.dorme #pannello { opacity: 1; }
   #scena.dorme #pannello-destra { opacity: .8; }
+}
+
+/* ------------------------------------------------------------------
+   14/12/2026 (issue #100): sessioni divise in gruppi, menu per cambiare gruppo */
+#pannello-destra #pannello-sessioni li:not(.vuoto, .testata-gruppo) { cursor: pointer; }
+#pannello-destra #pannello-sessioni li:not(.vuoto, .testata-gruppo):hover .nome { text-decoration: underline; text-underline-offset: .2em; }
+#pannello-destra #pannello-sessioni li.testata-gruppo {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding-bottom: .25em;
+  border-bottom: 1px solid hsl(var(--tinta, 215) 45% 60% / .4);
+  font-size: .93em;
+  font-weight: 600;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: hsl(var(--tinta, 215) 70% 78%);
+}
+#pannello-destra #pannello-sessioni li.testata-gruppo.altre { color: var(--testo-tenue); border-color: rgba(255, 255, 255, .14); }
+#pannello-destra #pannello-sessioni li + li.testata-gruppo { margin-top: .5em; }
+#pannello-sessioni button.nome {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  line-height: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+#pannello-sessioni button.nome:focus-visible { outline: 2px solid var(--ciano); outline-offset: -2px; border-radius: 4px; }
+
+#menu-gruppo {
+  position: fixed;
+  z-index: 30;
+  width: min(92vw, 320px);
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: rgba(8, 14, 24, .98);
+  border: 1px solid rgba(110, 231, 249, .45);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, .6);
+  color: #e8eef5;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+#menu-gruppo[hidden], #menu-gruppo [hidden] { display: none; }
+#menu-gruppo p { margin: 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+#menu-gruppo #menu-gruppo-esito { font-weight: 400; color: #f4b942; }
+#menu-gruppo-esito:empty { display: none; }
+#menu-gruppo-scelte { display: flex; flex-wrap: wrap; gap: 8px; max-height: 34vh; overflow-y: auto; }
+#menu-gruppo button {
+  font: inherit;
+  font-size: 15px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, .14);
+  background: #1b2636;
+  color: #e8eef5;
+  cursor: pointer;
+}
+#menu-gruppo button:hover { background: #2a3a50; }
+#menu-gruppo button[aria-pressed="true"] { border-color: var(--ciano); background: rgba(110, 231, 249, .16); }
+#menu-gruppo .nuovo { display: flex; gap: 8px; }
+#menu-gruppo .nuovo input {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 15px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid #3a4a5e;
+  background: #0d1622;
+  color: #e8eef5;
+}
+#menu-gruppo .fondo { display: flex; justify-content: space-between; gap: 8px; }
+#menu-gruppo #menu-gruppo-chiudi { margin-left: auto; }
+
+/* nome e stato sulla stessa riga: con molte sessioni il testo resta leggibile */
+@media (min-width: 861px) {
+  #pannello-destra #pannello-sessioni { gap: .7em; padding-left: .6em; }   /* posto per il bordo colorato */
+  #pannello-destra #pannello-sessioni li.testata-gruppo { margin-left: -.6em; }
+  #pannello-destra #pannello-sessioni .dati { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: .8em; align-items: baseline; }
+  #pannello-destra #pannello-sessioni .dati .domanda { grid-column: 1 / -1; }
+  #pannello-destra #pannello-sessioni .mini { margin-top: 0; }
+  #pannello > h2 { letter-spacing: .08em; }
 }

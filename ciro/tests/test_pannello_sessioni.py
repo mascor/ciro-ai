@@ -1,6 +1,10 @@
 """Right-hand column: one card per open Claude Code session. Run from faccia/: python3 -m unittest tests.test_pannello_sessioni"""
 
+import json
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 from tests.test_consumi import server
 
@@ -77,6 +81,77 @@ class TestPannelloSessioni(unittest.TestCase):
         self.assertEqual(scheda["secondi"], 125)
         self.assertEqual(scheda["nome"], "atlas-1e")
         self.assertEqual(server.schede_sessioni(None), [])
+
+
+REPO = {"/site": ("acme", "site"), "/api": ("Acme", "api"), "/docs": ("me", "docs"),
+        "/tool": ("nordic", "tool"), "/senza": None}
+
+
+class TestGruppi(unittest.TestCase):
+    """Issue #100: sessions grouped by owner, with the user's own groups."""
+
+    def setUp(self):
+        cartella = tempfile.TemporaryDirectory()
+        self.addCleanup(cartella.cleanup)
+        self.file = Path(cartella.name) / "faccia" / "gruppi-sessioni.json"
+        sostituto = mock.patch.object(server, "FILE_GRUPPI", self.file)
+        sostituto.start()
+        self.addCleanup(sostituto.stop)
+
+    def schede(self, stati=None):
+        stati = stati or {}
+        return server.schede_sessioni(
+            [sessione(progetto=c.strip("/"), cwd=c, stato=stati.get(c, "ferma"), aspetta_utente=stati.get(c) == "te")
+             for c in REPO], repo_di=REPO.get)
+
+    def gruppi(self, **altro):
+        return [(s["gruppo"], s["progetto"]) for s in self.schede(**altro)]
+
+    def test_automatici_per_proprietario_e_altre_in_fondo(self):
+        self.assertEqual(self.gruppi(), [("acme", "api"), ("acme", "site"), ("me", "docs"),
+                                         ("nordic", "tool"), ("", "senza")])
+
+    def test_nomi_e_ordine_dal_file(self):
+        self.file.parent.mkdir()
+        self.file.write_text(json.dumps({"nomi": {"nordic": "Nordic Ltd", "ACME": "Acme Inc", "me": ""}}))
+        self.assertEqual(self.gruppi(), [("Nordic Ltd", "tool"), ("Acme Inc", "api"), ("Acme Inc", "site"),
+                                         ("", "docs"), ("", "senza")])
+
+    def test_l_ordine_dei_gruppi_non_dipende_dallo_stato(self):
+        self.assertEqual(self.gruppi(stati={"/senza": "te", "/site": "al lavoro"}),
+                         [("acme", "site"), ("acme", "api"), ("me", "docs"), ("nordic", "tool"), ("", "senza")])
+
+    def test_sposta_e_torna_automatico(self):
+        server.imposta_gruppo("me/docs", "  Nordic ")   # same group, other case and spaces
+        scheda = next(s for s in self.schede() if s["progetto"] == "docs")
+        self.assertEqual((scheda["gruppo"].lower(), scheda["gruppo_scelto"], scheda["gruppo_automatico"]),
+                         ("nordic", True, "me"))
+        self.assertEqual(len({s["gruppo"] for s in self.schede()}), 3)
+        server.imposta_gruppo("me/docs", "")            # «Altre»
+        self.assertIn(("", "docs"), self.gruppi())
+        server.imposta_gruppo("me/docs", None)
+        self.assertIn(("me", "docs"), self.gruppi())
+
+    def test_la_scelta_conserva_i_nomi(self):
+        self.file.parent.mkdir()
+        self.file.write_text(json.dumps({"nomi": {"acme": "Acme Inc"}}))
+        server.imposta_gruppo("senza", "x" * 50)
+        dati = json.loads(self.file.read_text(encoding="utf-8"))
+        self.assertEqual(dati, {"nomi": {"acme": "Acme Inc"}, "progetti": {"senza": "x" * 30}})
+
+    def test_file_rovinato_gruppi_automatici_e_mai_sovrascritto(self):
+        self.file.parent.mkdir()
+        for rovinato in ("{non json", "[]", '{"nomi": 3}'):
+            self.file.write_text(rovinato)
+            self.assertIn(("acme", "site"), self.gruppi())
+            with self.assertRaises(ValueError):
+                server.imposta_gruppo("acme/site", "Sito")
+            self.assertEqual(self.file.read_text(), rovinato)
+
+    def test_progetto_mancante(self):
+        with self.assertRaises(ValueError):
+            server.imposta_gruppo(" ", "Sito")
+        self.assertFalse(self.file.exists())
 
 
 if __name__ == "__main__":

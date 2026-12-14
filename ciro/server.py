@@ -2035,28 +2035,105 @@ def repo_di(cartella):
     return valore
 
 
-def schede_sessioni(sessioni, repo_di=repo_di):
-    """Una scheda per sessione, titolo proprietario/repo; prima chi aspetta te,
-    poi chi lavora, e nello stesso stato insieme le sessioni dello stesso proprietario."""
+# Gruppi delle sessioni (issue #100): di base il proprietario del repository, oppure
+# quello scelto dall'utente per il progetto. Nomi e scelte stanno solo in
+# ~/.config/faccia/gruppi-sessioni.json, fuori dal repository:
+#   {"nomi": {"acme": "Acme Inc", "my-user": ""}, "progetti": {"acme/site": "Website"}}
+# "nomi": come si chiama il gruppo di un proprietario, in ordine ("" = «Altre»);
+# "progetti": le scelte fatte dalla pagina ("" = «Altre»).
+FILE_GRUPPI = CONFIG_FACCIA / "gruppi-sessioni.json"
+GRUPPO_MASSIMO = 30
+_gruppi_lock = threading.Lock()
+
+
+def _gruppi_dal_file():
+    """Come nel file; ValueError se c'e' ma non e' leggibile."""
+    try:
+        dati = json.loads(FILE_GRUPPI.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {"nomi": {}, "progetti": {}}
+    if not isinstance(dati, dict) or not all(isinstance(dati.get(c, {}), dict) for c in ("nomi", "progetti")):
+        raise ValueError("gruppi-sessioni.json non valido")
+    return {**dati, "nomi": dati.get("nomi", {}), "progetti": dati.get("progetti", {})}
+
+
+def leggi_gruppi():
+    """Per la pagina: un file rovinato vale come vuoto (valgono i gruppi automatici)."""
+    try:
+        return _gruppi_dal_file()
+    except (OSError, ValueError):
+        return {"nomi": {}, "progetti": {}}
+
+
+def _nome_gruppo(testo):
+    return re.sub(r"\s+", " ", str(testo or "")).strip()[:GRUPPO_MASSIMO].strip()
+
+
+def imposta_gruppo(titolo, gruppo):
+    """Sposta un progetto (titolo della scheda) in un gruppo; None = di nuovo quello automatico.
+    Un file rovinato non si sovrascrive: ValueError."""
+    chiave = str(titolo or "").strip().lower()
+    if not chiave:
+        raise ValueError("progetto mancante")
+    with _gruppi_lock:
+        dati = _gruppi_dal_file()
+        if gruppo is None:
+            dati["progetti"].pop(chiave, None)
+        else:
+            dati["progetti"][chiave] = _nome_gruppo(gruppo)
+        FILE_GRUPPI.parent.mkdir(parents=True, exist_ok=True)
+        temporaneo = FILE_GRUPPI.with_suffix(".tmp")
+        temporaneo.write_text(json.dumps(dati, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(temporaneo, FILE_GRUPPI)
+
+
+def elenco_gruppi(gruppi, schede=()):
+    """I nomi dei gruppi senza doppioni: prima quelli di "nomi" nel loro ordine, poi gli altri
+    in ordine alfabetico. Non dipende dallo stato delle sessioni: i gruppi non saltano."""
+    primi = [_nome_gruppo(n) for n in gruppi["nomi"].values()]
+    altri = [_nome_gruppo(n) for n in gruppi["progetti"].values()]
+    altri += [g for s in schede for g in (s["gruppo"], s["gruppo_automatico"])]
+    visti = {}
+    for nome in primi + sorted(altri, key=str.lower):
+        if nome:
+            visti.setdefault(nome.lower(), nome)
+    return list(visti.values())
+
+
+def schede_sessioni(sessioni, repo_di=repo_di, gruppi=None):
+    """Una scheda per sessione, titolo proprietario/repo, riunite per gruppo («Altre» in fondo);
+    in ogni gruppo prima chi aspetta te, poi chi lavora."""
+    gruppi = leggi_gruppi() if gruppi is None else gruppi
+    nomi = {str(p).lower(): _nome_gruppo(n) for p, n in gruppi["nomi"].items()}
+    scelti = {str(p).lower(): _nome_gruppo(n) for p, n in gruppi["progetti"].items()}
     schede = []
     for sessione in sessioni or []:
         stato = "aspetta te" if sessione.get("aspetta_utente") else (sessione.get("stato") or "?")
         progetto = sessione.get("progetto") or "?"
         proprietario, repo = repo_di(sessione.get("cwd")) or ("", "")
+        titolo = "%s/%s" % (proprietario, repo) if proprietario else progetto
+        automatico = nomi.get(proprietario.lower(), proprietario)
         schede.append({"progetto": progetto, "nome": sessione.get("nome") or "",
-                       "proprietario": proprietario, "repo": repo,
-                       "titolo": "%s/%s" % (proprietario, repo) if proprietario else progetto,
+                       "proprietario": proprietario, "repo": repo, "titolo": titolo,
+                       "gruppo": scelti.get(titolo.lower(), automatico), "gruppo_automatico": automatico,
+                       "gruppo_scelto": titolo.lower() in scelti,
                        "stato": stato, "secondi": int(sessione.get("da_secondi") or 0),
                        "sintesi": _sintesi(sessione)})
-    schede.sort(key=lambda s: (ORDINE_STATI.get(s["stato"], 2), s["proprietario"].lower() or "~",
-                               s["titolo"].lower()))
+    # "acme" e "Acme" sono lo stesso gruppo: vale il primo nome dell'elenco
+    ordine = {nome.lower(): (i, nome) for i, nome in enumerate(elenco_gruppi(gruppi, schede))}
+    for scheda in schede:
+        scheda["gruppo"] = ordine.get(scheda["gruppo"].lower(), (0, ""))[1]
+    schede.sort(key=lambda s: (ordine.get(s["gruppo"].lower(), (len(ordine), ""))[0],
+                               ORDINE_STATI.get(s["stato"], 2), s["titolo"].lower()))
     return schede
 
 
 def quadro():
     """Dati per i pannelli: chi ti aspetta e le sessioni aperte (i consumi non si mostrano piu', #98)."""
     sessioni = modulo_cervello.leggi_sessioni() or []
-    return {"attese": attese(sessioni), "sessioni": schede_sessioni(sessioni),
+    gruppi = leggi_gruppi()
+    schede = schede_sessioni(sessioni, gruppi=gruppi)
+    return {"attese": attese(sessioni), "sessioni": schede, "gruppi": elenco_gruppi(gruppi, schede),
             "pausa": stato_pausa(), "collaudo": _collaudo.fase, "guida": _collaudo.stato_guida(),
             "calibrato": bool(modulo_cervello.leggi_impostazioni().get(modulo_cervello.chiave_lingua("calibrato"))),
             "lingua": lingua(),
@@ -2268,6 +2345,14 @@ class Gestore(BaseHTTPRequestHandler):
             elif percorso == "/api/pausa":
                 dato = json.loads(corpo or b"{}")
                 self._invia(200, json.dumps(imposta_pausa(dato.get("attiva"), dato.get("solo"))))
+            elif percorso == "/api/gruppo":
+                dato = json.loads(corpo or b"{}")
+                try:
+                    imposta_gruppo(dato.get("titolo"), dato.get("gruppo"))
+                except (OSError, ValueError) as errore:
+                    self._errore(409, str(errore))
+                    return
+                self._invia(200, json.dumps({"ok": True}))
             elif percorso == "/api/credenziale":
                 dato = json.loads(corpo or b"{}")
                 try:
