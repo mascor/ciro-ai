@@ -53,7 +53,9 @@ sessions always fit on screen: with many of them the summaries get shorter and t
 ## What Ciro does
 
 ### Listening and speaking
-- Always-on microphone with voice activity detection: no button to press.
+- Always-on microphone with voice activity detection: no button to press. It follows the microphone
+  chosen by the Mac when devices come and go, never uses the virtual ones of meeting apps, and says
+  so on the page when there is none. A Mac mini has no microphone of its own.
 - You can **interrupt** Ciro while it speaks: it stops at once and listens.
 - **Italian or English**: the **EN / IT** button at the top right, or say "speak English" /
   "parla italiano". The voice (Kokoro `im_nicola` / `am_michael`), the speech recognition
