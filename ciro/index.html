@@ -229,6 +229,20 @@
     <p id="credenziale-esito" aria-live="polite"></p>
   </form>
 
+  <form id="menu-gruppo" hidden autocomplete="off" aria-labelledby="menu-gruppo-titolo">
+    <p id="menu-gruppo-titolo"></p>
+    <div id="menu-gruppo-scelte"></div>
+    <div class="nuovo">
+      <input id="menu-gruppo-nuovo" maxlength="30" spellcheck="false" data-t-placeholder="Nuovo gruppo" placeholder="Nuovo gruppo">
+      <button type="submit" data-t="Crea">Crea</button>
+    </div>
+    <div class="fondo">
+      <button type="button" id="menu-gruppo-automatico"></button>
+      <button type="button" id="menu-gruppo-chiudi" data-t="Chiudi">Chiudi</button>
+    </div>
+    <p id="menu-gruppo-esito" aria-live="polite"></p>
+  </form>
+
   <div id="stato" data-t="Dormo…">Dormo…</div>
 
   <div id="sogni" aria-hidden="true">

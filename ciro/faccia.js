@@ -815,8 +815,9 @@ chiudiChat.addEventListener("click", () => chat.classList.remove("aperta"));
 document.addEventListener("keydown", (evento) => {
   if (!paginaAttiva) return; // seconda scheda: nessun tasto comanda Ciro
   if (evento.key === "Escape") chat.classList.remove("aperta");
-  if (document.activeElement === chatTesto) return;
   segnalaAttivita();
+  // mentre si scrive in un campo (chat, credenziali, gruppi) i tasti sono solo testo
+  if (evento.target instanceof Element && evento.target.closest("input, textarea, select")) return;
   const tasto = evento.key.toLowerCase();
   if (evento.metaKey || evento.ctrlKey) return;
   if (tasto === "s") {
@@ -1231,6 +1232,9 @@ const pannelloSessioni = document.getElementById("pannello-sessioni");
 const contaSessioni = document.getElementById("conta-sessioni");
 
 function disegnaSessioni(elenco) {
+  // il pannello si ridisegna ogni 3 secondi: chi usa la tastiera resta sulla stessa riga
+  const conFuoco = pannelloSessioni.contains(document.activeElement)
+    ? [...pannelloSessioni.querySelectorAll("button.nome")].indexOf(document.activeElement) : -1;
   pannelloSessioni.innerHTML = "";
   contaSessioni.textContent = elenco.length ? `(${elenco.length})` : "";
   if (!elenco.length) {
@@ -1240,27 +1244,41 @@ function disegnaSessioni(elenco) {
     pannelloSessioni.appendChild(vuoto);
     return;
   }
+  const conGruppi = elenco.some((s) => s.gruppo);
+  let gruppo = null;
   for (const sessione of elenco) {
+    if (conGruppi && sessione.gruppo !== gruppo) {
+      gruppo = sessione.gruppo;
+      const testata = document.createElement("li");
+      testata.className = "testata-gruppo";
+      if (gruppo) testata.style.setProperty("--tinta", tintaDi(gruppo));
+      else testata.classList.add("altre");
+      const titolo = document.createElement("span");
+      titolo.textContent = gruppo || T("Altre");
+      const quante = document.createElement("span");
+      quante.textContent = elenco.filter((s) => s.gruppo === gruppo).length;
+      testata.append(titolo, quante);
+      pannelloSessioni.appendChild(testata);
+    }
     const riga = document.createElement("li");
     riga.className = sessione.stato === "aspetta te" ? "attende" : sessione.stato === "al lavoro" ? "lavora" : "";
     const pallino = document.createElement("span");
     pallino.className = "pallino-sessione";
     const dati = document.createElement("div");
     dati.className = "dati";
-    const nome = document.createElement("span");
+    const nome = document.createElement("button");
+    nome.type = "button";
     nome.className = "nome";
-    if (sessione.proprietario) {
-      // stesso proprietario, stessa tinta (chiara: il testo resta leggibile)
-      riga.style.setProperty("--tinta", tintaDi(sessione.proprietario));
-      riga.classList.add("con-proprietario");
-      const proprietario = document.createElement("span");
-      proprietario.className = "proprietario";
-      proprietario.textContent = sessione.proprietario + "/";
-      nome.append(proprietario, document.createTextNode(sessione.repo));
-    } else {
-      nome.textContent = sessione.titolo || sessione.progetto;
+    nome.setAttribute("aria-haspopup", "dialog");
+    nome.textContent = sessione.repo || sessione.titolo || sessione.progetto;
+    if (sessione.gruppo) {
+      // stesso gruppo, stessa tinta
+      riga.style.setProperty("--tinta", tintaDi(sessione.gruppo));
+      riga.classList.add("con-gruppo");
     }
-    riga.title = (sessione.titolo || sessione.progetto) + " · " + T("cartella") + " " + sessione.progetto;
+    riga.title = (sessione.titolo || sessione.progetto) + " · " + T("cartella") + " " + sessione.progetto
+      + "\n" + T("Clicca per cambiare gruppo");
+    riga.addEventListener("click", () => apriMenuGruppo(sessione, riga));
     const mini = document.createElement("span");
     mini.className = "mini";
     mini.textContent = `${T(sessione.stato)} · ${testoAttesa(sessione.secondi)}`;
@@ -1275,7 +1293,81 @@ function disegnaSessioni(elenco) {
     pannelloSessioni.appendChild(riga);
   }
   adattaSessioni();
+  if (conFuoco >= 0) pannelloSessioni.querySelectorAll("button.nome")[conFuoco]?.focus();
 }
+
+// ------------------------------------------- gruppo di una sessione (issue #100)
+// Il menu sta fuori dall'elenco, cosi' il ridisegno ogni 3 secondi non lo chiude.
+const menuGruppo = document.getElementById("menu-gruppo");
+const menuNuovo = document.getElementById("menu-gruppo-nuovo");
+const menuEsito = document.getElementById("menu-gruppo-esito");
+let gruppiNoti = [];
+let sessioneDelMenu = null;
+
+function apriMenuGruppo(sessione, riga) {
+  sessioneDelMenu = sessione;
+  document.getElementById("menu-gruppo-titolo").textContent =
+    T("Gruppo di %s", sessione.repo || sessione.titolo || sessione.progetto);
+  const scelte = document.getElementById("menu-gruppo-scelte");
+  scelte.innerHTML = "";
+  for (const nome of [...gruppiNoti, ""]) {
+    const bottone = document.createElement("button");
+    bottone.type = "button";
+    bottone.textContent = nome || T("Altre");
+    bottone.setAttribute("aria-pressed", String(nome === sessione.gruppo));
+    bottone.addEventListener("click", () => salvaGruppo(nome));
+    scelte.appendChild(bottone);
+  }
+  const automatico = document.getElementById("menu-gruppo-automatico");
+  automatico.textContent = T("Automatico: %s", sessione.gruppo_automatico || T("Altre"));
+  automatico.hidden = !sessione.gruppo_scelto;
+  menuNuovo.value = "";
+  menuEsito.textContent = "";
+  menuGruppo.hidden = false;
+  // sotto la riga cliccata, sempre tutto dentro la finestra
+  const posto = riga.getBoundingClientRect();
+  const misura = menuGruppo.getBoundingClientRect();
+  menuGruppo.style.left = Math.max(12, Math.min(posto.left + 24, innerWidth - misura.width - 12)) + "px";
+  menuGruppo.style.top = Math.max(12, Math.min(posto.bottom + 6, innerHeight - misura.height - 12)) + "px";
+  (scelte.querySelector('[aria-pressed="true"]') || menuNuovo).focus();
+}
+
+function chiudiMenuGruppo() {
+  menuGruppo.hidden = true;
+  sessioneDelMenu = null;
+}
+
+async function salvaGruppo(gruppo) {   // null = di nuovo quello automatico
+  if (!sessioneDelMenu) return;
+  try {
+    const risposta = await fetch("/api/gruppo", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ titolo: sessioneDelMenu.titolo, gruppo }),
+    });
+    if (!risposta.ok) {
+      const dati = await risposta.json().catch(() => ({}));
+      menuEsito.textContent = T("Non salvato: %s", dati.errore || risposta.status);
+      return;
+    }
+    chiudiMenuGruppo();
+    aggiornaQuadro();
+  } catch (errore) {
+    menuEsito.textContent = T("Il server non risponde. Riprova.");
+  }
+}
+
+menuGruppo.addEventListener("submit", (evento) => {
+  evento.preventDefault();
+  if (menuNuovo.value.trim()) salvaGruppo(menuNuovo.value.trim());
+});
+document.getElementById("menu-gruppo-automatico").addEventListener("click", () => salvaGruppo(null));
+document.getElementById("menu-gruppo-chiudi").addEventListener("click", chiudiMenuGruppo);
+document.addEventListener("keydown", (evento) => {
+  if (evento.key === "Escape" && !menuGruppo.hidden) chiudiMenuGruppo();
+});
+document.addEventListener("pointerdown", (evento) => {
+  if (!menuGruppo.hidden && !menuGruppo.contains(evento.target)) chiudiMenuGruppo();
+});
 
 function tintaDi(testo) {
   let h = 0;
@@ -1386,6 +1478,7 @@ function disegnaQuadro(dati) {
   const ecoProfilo = dati.microfono && Number(dati.microfono.eco);
   if (ecoProfilo > 0) ecoCalibrata = ecoProfilo;
   disegnaAttese(dati.attese || []);
+  gruppiNoti = dati.gruppi || [];
   disegnaSessioni(dati.sessioni || []);
   // dopo un ricaricamento: una credenziale ancora chiesta riapre il campo
   const credenziale = (dati.attese || []).find((a) => a.operazione === "credenziali" && a.domanda_id);

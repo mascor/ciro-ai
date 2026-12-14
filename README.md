@@ -41,7 +41,7 @@ Most of the page (about 70%) is for what needs you:
 | Left column | Main area: **Waiting for you** |
 |---|---|
 | Ciro's face: it moves its mouth with the real audio, sleeps when switched off, and shows subtitles of what you said and what it says | Red calendar appointments first (closest first, with a «Lo gestisco» button), then the questions of the sessions, oldest first, with a button for each option |
-| **Sessions**: one card per open Claude Code session, titled `owner/repository`, with its state, how long it has been in that state and a one-line summary. Sessions waiting for you go first, with an amber background and a slowly "breathing" border; same owner, same colour | Google Chat in a second column, one card per account, urgent messages on top. On a narrower window the two columns become one |
+| **Sessions**: one card per open Claude Code session, with its state, how long it has been in that state and a one-line summary, grouped by the owner of the repository. Click a session to move its project to another group. In each group the sessions waiting for you go first, with an amber background and a slowly "breathing" border | Google Chat in a second column, one card per account, urgent messages on top. On a narrower window the two columns become one |
 
 The sessions always fit on screen: with many of them the summaries get shorter and then the
 text gets smaller. «Waiting for you» scrolls instead, so its text stays large.
@@ -240,6 +240,14 @@ Everything has a default; these environment variables change it:
 | `FACCIA_VELOCITA` | voice speed | `1.1` |
 | `FACCIA_PORTA` | local port | `8765` |
 | `POSTA_RADICE` | mailbox folder | `~/.posta-agenti` |
+
+The groups of the sessions need no setup. To rename the owners, choose their order or send one to
+«Other» (an empty name), write `~/.config/faccia/gruppi-sessioni.json`; the page adds your own
+choices to the same file, under `progetti`:
+
+```json
+{"nomi": {"acme": "Acme Inc", "my-user": ""}}
+```
 
 `ciro/avvia.command` also reads `~/.config/ciro/env` if it exists, so your personal settings stay
 outside the repository:
