@@ -320,7 +320,7 @@ Windows support is new (#91): tested in CI on Windows, not yet on a real PC. Rep
 |---|---|
 | "Ciro, …" / "Ehi Ciro" | wakes Ciro: by default he answers only when called by name, and for 15 seconds after he spoke (the **Ascolto** button switches to always listening) |
 | "uno" / "due" / "tre" (or "A", "la B", "sì", "no") | answers the question it just read, in under a second, and says what it understood ("Mandato: due, fermati") |
-| "tre, sì" / "la tre: due" | answers question number three (every open question has a number: "Domanda tre, da …", **#3** on the panel) |
+| "tre, sì" / "la tre: due", or written `3 S`, `3 N`, `3B` | answers question number three (every open question has a number: "Domanda tre, da …", **#3** on the panel). A question you have neither heard nor had in view on the page is read to you first |
 | "domanda tre" | reads question three again; a short answer then goes to it |
 | "due per alpha-bot" | answers that project's question |
 | "chiudi cinque" ("close five") or the **×** on the panel | hides item five until something new arrives (a new question from that session, a new Chat message); the session's question stays unanswered |

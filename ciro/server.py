@@ -1056,8 +1056,18 @@ def numera(elenco):
         # la frase completa la salva chi la dice (avvisi, domande); qui solo una di riserva
         riserva = t("Da %s: %s") % (voce.get("progetto") or t("una sessione"), _testo_parlabile(voce.get("testo")))
         voce["numero"] = numeri.numero(chiave_numero(voce), predefinite={"frase": riserva},
-                                       progetto=voce.get("progetto"), domanda_id=voce.get("domanda_id"))
+                                       progetto=voce.get("progetto"), domanda_id=voce.get("domanda_id"),
+                                       testo=(voce.get("testo") or "")[:280] or None)
     numeri.allinea({chiave_numero(v) for v in elenco})
+
+
+def segna_viste(numeri):
+    """«3,5»: le domande che la pagina sta mostrando. Valgono come dette (#115): «3 S» parte
+    subito. Un numero liberato riposa 5 minuti, quindi non puo' indicare un'altra domanda."""
+    for numero in str(numeri or "")[:200].split(","):
+        voce = _cervello.numeri.cerca(int(numero)) if numero.isascii() and numero.isdigit() and len(numero) < 4 else None
+        if voce and not str(voce["chiave"]).startswith(("chat|", "calendario|")):
+            _cervello.numeri.segna_detta(voce["chiave"])
 
 
 def con_numero(frase, numero, parola="Domanda %s, "):
@@ -2254,6 +2264,7 @@ class Gestore(BaseHTTPRequestHandler):
                                          "whisper": MODELLO_WHISPER.exists()}))
         elif percorso == "/api/quadro":
             try:
+                segna_viste((parse_qs(urlparse(self.path).query).get("viste") or [""])[0])
                 self._invia(200, json.dumps(quadro(), ensure_ascii=False))
             except Exception as errore:  # noqa: BLE001
                 self._errore(500, str(errore))
