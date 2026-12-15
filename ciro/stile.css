@@ -1447,3 +1447,91 @@ button {
   #comandi-alto { max-width: calc(100vw - 40px); }
   #pannello-attese > ul { list-style: none; margin: 0; padding: 0; }
 }
+
+/* ------------------------------------------------------------------
+   15/12/2026 (issue #142): le issue GitHub assegnate a te, nel riquadro in basso,
+   a sinistra. Per far posto (scelta dell'utente) i messaggi con Ciro si stringono
+   a destra e Ciro diventa più piccolo. Sulla pagina stretta il box non c'è. */
+#pannello-issue { display: none; }
+@media (min-width: 861px) {
+  body.con-issue, body.con-issue #scena {
+    --ciro: clamp(90px, 15vh, 200px);
+    --zona-ciro: clamp(200px, 39vh, 510px);   /* un po' più alta: entrano le issue */
+    /* ricalcolate qui: le variabili che dipendono da --ciro si fissano dove sono dichiarate */
+    --centro-ciro: calc(100vw - var(--ciro) / 2 - 30px);
+    --accanto-ciro: calc(var(--ciro) + 64px);
+    --larghezza-issue: calc((var(--destra) - 56px) * .5);
+    --dopo-issue: calc(var(--fascia) + 28px + var(--larghezza-issue) + 24px);
+  }
+  body.con-issue #sottotitoli, body.con-issue #chat { left: var(--dopo-issue); }
+  #pannello-issue:not([hidden]) {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    left: calc(var(--fascia) + 28px);
+    bottom: 12px;
+    width: var(--larghezza-issue);
+    height: calc(var(--zona-ciro) - 24px);
+    padding: 12px 14px 8px;
+    border-radius: 12px;
+    background: #101a2c;
+    border: 2px solid #2c3d57;
+    z-index: 21;
+    font-size: clamp(15px, .95vw, 20px);
+  }
+  #pannello-issue h2 {
+    margin: 0 0 8px;
+    font-size: .8em;
+    font-weight: 700;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: #a9bacb;
+  }
+  #elenco-issue {
+    list-style: none;
+    margin: 0;
+    padding: 0 4px 0 0;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    overscroll-behavior: contain;
+  }
+  #elenco-issue .vuoto { color: #a9bacb; }
+  #elenco-issue .progetto-issue {
+    display: flex;
+    justify-content: space-between;
+    margin: .35em 0 .1em;
+    padding-bottom: .05em;
+    border-bottom: 2px solid #64778c;
+    font-weight: 700;
+    color: #dce9f5;
+  }
+  #elenco-issue .progetto-issue:first-child { margin-top: 0; }
+  #elenco-issue .progetto-issue.con-urgenti { color: #ff8a8a; border-color: #d3222f; }
+  #elenco-issue .progetto-issue .quante { font-weight: 600; opacity: .8; }
+  #elenco-issue .issue a {
+    display: flex;
+    align-items: baseline;
+    gap: .5em;
+    padding: .12em .4em;
+    border-radius: 6px;
+    color: #fff;
+    text-decoration: none;
+  }
+  #elenco-issue .issue a:hover { background: #1d2b42; }
+  #elenco-issue .issue b { flex: none; color: var(--ciano); font-weight: 700; }
+  #elenco-issue .issue .titolo { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #elenco-issue .issue.urgente a { background: #4a1016; box-shadow: inset 4px 0 0 #d3222f; }
+  #elenco-issue .issue.urgente b { color: #ffb3b3; }
+  #elenco-issue .segno-urgente {
+    flex: none;
+    margin-left: auto;
+    padding: 0 .4em;
+    border-radius: 5px;
+    font-size: .7em;
+    font-weight: 800;
+    letter-spacing: .06em;
+    color: #fff;
+    background: #d3222f;
+  }
+}

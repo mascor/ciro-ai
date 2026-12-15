@@ -1449,6 +1449,67 @@ function disegnaDomande(elenco, tinta) {
 const pannelloSessioni = document.getElementById("pannello-sessioni");
 const contaSessioni = document.getElementById("conta-sessioni");
 
+// Le issue GitHub assegnate a te (issue #142): per progetto, URGENT in cima (l'ordine lo
+// decide il server). Si ridisegna solo quando cambiano, cosi' lo scorrimento resta dov'e'.
+const pannelloIssue = document.getElementById("pannello-issue");
+const elencoIssue = document.getElementById("elenco-issue");
+const contaIssue = document.getElementById("conta-issue");
+let firmaIssue = "";
+function disegnaIssue(dati) {
+  const visibile = !!(dati && dati.disponibile);
+  pannelloIssue.hidden = !visibile;
+  document.body.classList.toggle("con-issue", visibile);
+  if (!visibile) { firmaIssue = ""; return; }
+  const progetti = Array.isArray(dati.progetti) ? dati.progetti : [];
+  const firma = LINGUA + JSON.stringify(progetti);
+  if (firma === firmaIssue) return;
+  firmaIssue = firma;
+  contaIssue.textContent = dati.totale ? `(${dati.totale})` : "";
+  elencoIssue.innerHTML = "";
+  if (!progetti.length) {
+    const vuoto = document.createElement("li");
+    vuoto.className = "vuoto";
+    vuoto.textContent = T("nessuna issue");
+    elencoIssue.appendChild(vuoto);
+    return;
+  }
+  for (const progetto of progetti) {
+    const testata = document.createElement("li");
+    testata.className = "progetto-issue" + (progetto.urgenti ? " con-urgenti" : "");
+    testata.title = progetto.repo || "";
+    const nome = document.createElement("span");
+    nome.textContent = progetto.nome;
+    const quante = document.createElement("span");
+    quante.className = "quante";
+    quante.textContent = String((progetto.issue || []).length);
+    testata.append(nome, quante);
+    elencoIssue.appendChild(testata);
+    for (const issue of progetto.issue || []) {
+      const riga = document.createElement("li");
+      riga.className = "issue" + (issue.urgente ? " urgente" : "");
+      const link = document.createElement("a");
+      link.href = issue.url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.title = `${progetto.repo}#${issue.numero} ${issue.titolo}`;
+      const numero = document.createElement("b");
+      numero.textContent = "#" + issue.numero;
+      const titolo = document.createElement("span");
+      titolo.className = "titolo";
+      titolo.textContent = issue.titolo;
+      link.append(numero, titolo);
+      if (issue.urgente) {
+        const segno = document.createElement("span");
+        segno.className = "segno-urgente";
+        segno.textContent = "URGENT";
+        link.appendChild(segno);
+      }
+      riga.appendChild(link);
+      elencoIssue.appendChild(riga);
+    }
+  }
+}
+
 function disegnaSessioni(elenco) {
   // il pannello si ridisegna ogni 3 secondi: chi usa la tastiera resta sulla stessa riga
   const conFuoco = pannelloSessioni.contains(document.activeElement)
@@ -1727,6 +1788,7 @@ function disegnaQuadro(dati) {
   gruppiNoti = dati.gruppi || [];
   disegnaAttese(dati.attese || []);
   disegnaSessioni(dati.sessioni || []);
+  disegnaIssue(dati.issue);
   riprendiDialogo(dati.dialogo);
   // dopo un ricaricamento: una credenziale ancora chiesta riapre il campo
   const credenziale = (dati.attese || []).find((a) => a.operazione === "credenziali" && a.domanda_id);
