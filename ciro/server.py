@@ -38,6 +38,7 @@ sys.path.insert(0, str(modulo_cervello.POSTA_SCRIPT.parent))
 import coordinatore  # noqa: E402
 import piattaforma  # noqa: E402
 import domande  # noqa: E402
+import issue_github  # noqa: E402
 sys.path.insert(0, str(modulo_cervello.STATO_SCRIPT.parent))
 from claude_stato import estrai_fermo  # noqa: E402
 import posta as modulo_posta  # noqa: E402
@@ -2500,6 +2501,7 @@ def quadro():
             "pausa": stato_pausa(), "silenzio": bool(_cervello.silenzio()), "avvisi_ogni": avvisi_ogni(), "collaudo": _collaudo.fase, "guida": _collaudo.stato_guida(),
             "calibrato": bool(modulo_cervello.leggi_impostazioni().get(modulo_cervello.chiave_lingua("calibrato"))),
             "lingua": lingua(),
+            "issue": issue_github.leggi(),
             "microfono": {"soglia": modulo_cervello.leggi_impostazioni().get("soglia_microfono"),
                           "fine_frase_ms": modulo_cervello.profilo_voce().get("fine_frase_ms"),
                           "eco": modulo_cervello.profilo_voce().get("eco")}}
