@@ -763,6 +763,7 @@ class Cervello:
         self.spiega_sospesa = 0    # «spiega» senza numero: quando ha chiesto quale
         self.chiesto_riattiva = 0  # quando ha chiesto «Riattivo gli avvisi?» (#117)
         self.interrotta = 0        # quando la voce ha letto una domanda sopra una conferma in sospeso (#129)
+        self.inizio_frase = None   # quando hai cominciato a dire la frase in corso (la pagina lo sa, #136)
         self.scelta_interrotta = 0  # come sopra, ma Ciro aspettava un numero («Quale domanda?»)
         self.libera_recente = None  # {"ora", "progetto", "chiave"}: risposta libera ancora annullabile (#129)
         self.domanda_di_ciro = 0   # quando Ciro (il modello) ha chiuso la sua risposta con una domanda
@@ -997,7 +998,9 @@ class Cervello:
         # o l'opzione due (#129)
         si_o_no = detto in SI_CORTI | NO_CORTI or e_conferma(detto)
         trovata = LETTERA_RE.match(detto)
-        if (time.time() - self.interrotta < APPENA_COMINCIATA and (si_o_no or (trovata and not trovata.group(2)))) or (
+        # conta quando hai cominciato a parlare, non quando la frase trascritta arriva qui (#136)
+        cominciata = (self.inizio_frase or time.time()) - self.interrotta
+        if (cominciata < APPENA_COMINCIATA and (si_o_no or (trovata and not trovata.group(2)))) or (
                 time.time() - self.scelta_interrotta <= CORREZIONE_SECONDI
                 and trovata and not trovata.group(2) and not si_o_no):
             self.interrotta = self.scelta_interrotta = 0
@@ -1185,11 +1188,12 @@ class Cervello:
         """Una risposta va solo a una domanda che l'utente ha sentito o ha avuto davanti sullo
         schermo (server.segna_viste, #115): altrimenti prima la dico."""
         self._richiama(voce)
-        if not voce.get("numero"):
-            return "%s %s" % (t("Da %s: %s") % (voce.get("progetto") or "?", voce.get("frase") or "?"),
+        if not voce.get("numero"):   # il testo della scheda cosi' com'e': senza segreti (#137)
+            return "%s %s" % (t("Da %s: %s") % (voce.get("progetto") or "?", senza_segreti(voce.get("frase")) or "?"),
                               t("Ripeti la risposta."))
         return t("Prima te la dico. La %s: %s. Ripeti la risposta.") % (
-            modulo_numeri.parola(voce["numero"], lingua()), voce.get("frase") or voce.get("progetto") or "?")
+            modulo_numeri.parola(voce["numero"], lingua()),
+            senza_segreti(voce.get("frase")) or voce.get("progetto") or "?")
 
     def _mai_sentita(self, scheda):
         """La voce di una domanda strutturata mai sentita ne' vista. None se si puo' rispondere."""
@@ -1337,7 +1341,8 @@ class Cervello:
         per_chiave = {v["chiave"]: v for v in aperte}
         recenti = [(c, quando) for c, quando in self.sentite
                    if c in per_chiave and adesso - quando <= CORREZIONE_SECONDI]
-        if not recenti or (len(recenti) > 1 and adesso - recenti[-1][1] < APPENA_COMINCIATA):
+        cominciata = (self.inizio_frase or adesso) - recenti[-1][1] if recenti else 0   # #136
+        if not recenti or (len(recenti) > 1 and cominciata < APPENA_COMINCIATA):
             return None
         return per_chiave[recenti[-1][0]]
 
@@ -1861,7 +1866,10 @@ class Cervello:
         """Risponde e scrive lo scambio nel registro (per capire i bug)."""
         inizio = time.time()
         attesa_prima = bool(self.azione_in_attesa)
-        esito = self._rispondi(testo)
+        try:
+            esito = self._rispondi(testo)
+        finally:
+            self.inizio_frase = None   # vale solo per questa frase
         silenzio = self.silenzio()
         if silenzio and esito.get("mandato"):   # risposto: ora chiede se tornare a parlare (#117)
             esito = dict(esito, risposta=(esito.get("risposta") or "") + " " + self.chiedi_riattiva())

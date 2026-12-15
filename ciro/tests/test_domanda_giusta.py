@@ -4,6 +4,7 @@ question that was heard or seen (#128).
 Run from ciro/: python3 -m unittest tests.test_domanda_giusta
 """
 
+import json
 import time
 import unittest
 
@@ -283,7 +284,23 @@ def load_tests(caricatore, _, __):
     """TestMaiSentita borrows setUp from TestRaggruppati: only its own tests run here."""
     prove = unittest.TestSuite(caricatore.loadTestsFromTestCase(TestNumero))
     prove.addTests(TestMaiSentita(nome) for nome in sorted(vars(TestMaiSentita)) if nome.startswith("test_"))
+    prove.addTests(caricatore.loadTestsFromTestCase(TestSegretiNonDetti))
     return prove
+
+
+class TestSegretiNonDetti(BaseDomande):
+    def test_prima_te_la_dico_senza_segreti(self):                   # issue 137
+        modulo_cervello.imposta("avvisi_ogni", 60)                   # grouped: not spoken at once
+        identificativo = self.chiedi(progetto="ironworks", opzioni=SI_NO, raccomanda="S", bloccato="la build",
+                                     domanda="Uso token=ghp_ABCDEFGHIJKLMNOPQRSTUV123456 per il push?")
+        self.giro(voce=False)
+        self.assertTrue(server.nascondi(identificativo))             # «chiudi uno»: its number is freed
+        server.attese()
+        risposta = self.c.chiedi("sì")["risposta"]
+        self.assertIn("per il push", risposta)                       # read first, as before
+        self.assertNotIn("ghp_", risposta)
+        self.assertNotIn("ghp_", json.dumps(self.c.storico, ensure_ascii=False))
+        self.aperta(identificativo)
 
 
 if __name__ == "__main__":

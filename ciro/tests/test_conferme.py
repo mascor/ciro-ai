@@ -65,6 +65,70 @@ class TestConferme(BaseDomande):
         self.intatta(identificativo)
         self.assertEqual(self.messaggi_a("contoso"), [])
 
+    def permesso_cominciato(self):
+        """An urgent permission starts on the page while Ciro waits for a «sì» (#136)."""
+        identificativo = self.chiedi(progetto="contoso", opzioni=SI_NO, raccomanda="S",
+                                     domanda="Cancello la cartella build?", testo="Aspetta: Rossi")
+        self.giro(voce=False)
+        messaggio, = [m for m in server.messaggi_per_la_pagina() if m.get("domanda_id") == identificativo]
+        server.voce_cominciata(messaggio["numero"], messaggio["id"])
+        return identificativo
+
+    def si_in_ritardo(self, arriva_dopo=3.0, detto_dopo=0.4):
+        """«sì» said detto_dopo seconds after the permission started, transcribed arriva_dopo seconds after."""
+        self.c.interrotta -= arriva_dopo
+        self.c.sentite = [(chiave, quando - arriva_dopo) for chiave, quando in self.c.sentite]
+        self.c.inizio_frase = self.c.interrotta + detto_dopo
+        return self.c.chiedi("sì")
+
+    def test_un_si_in_ritardo_non_approva_il_permesso(self):          # issue 136
+        identificativo = self.deploy()
+        permesso = self.permesso_cominciato()
+        esito = self.si_in_ritardo()
+        self.assertFalse(esito["mandato"], esito)
+        self.assertIn("Quale domanda?", esito["risposta"])
+        self.aperta(permesso)
+        self.intatta(identificativo)
+
+    def test_un_si_in_ritardo_al_messaggio_proposto_non_approva_il_permesso(self):   # issue 136
+        self.uscita = "Lo mando a contoso. AZIONE: invia | a=contoso | tipo=decisione | oggetto=x | testo=ok procedi"
+        self.assertIn("Confermi?", self.c.chiedi("di' a contoso di procedere")["risposta"])
+        permesso = self.permesso_cominciato()
+        esito = self.si_in_ritardo()
+        self.assertFalse(esito["mandato"], esito)
+        self.aperta(permesso)
+
+    def test_un_si_in_ritardo_dopo_due_domande_non_sceglie_l_ultima(self):          # issue 136
+        libera = self.aspetta("atlas")                               # a session's question, just heard
+        self.c.segna_sentita(libera)
+        permesso = self.permesso_cominciato()                        # then the permission starts
+        self.c.sentite = [(chiave, quando - 3) for chiave, quando in self.c.sentite]
+        self.c.inizio_frase = self.c.sentite[-1][1] + 0.4            # «sì» begun 0.4 s into it
+        esito = self.c.chiedi("sì")
+        self.assertFalse(esito["mandato"], esito)
+        self.aperta(permesso)
+        self.assertEqual(self.messaggi_a("atlas"), [])
+
+    def test_un_si_in_ritardo_alla_domanda_di_ciro_non_approva_il_permesso(self):   # issue 136
+        self.uscita = "Vuoi che ti ricordi di chiamare Rossi?"
+        self.c.chiedi("ricordami Rossi")
+        permesso = self.permesso_cominciato()
+        esito = self.si_in_ritardo()
+        self.assertFalse(esito["mandato"], esito)
+        self.aperta(permesso)
+
+    def test_un_si_detto_dopo_averla_sentita_va_al_permesso(self):
+        self.uscita = "Lo mando a contoso. AZIONE: invia | a=contoso | tipo=decisione | oggetto=x | testo=ok procedi"
+        self.c.chiedi("di' a contoso di procedere")
+        permesso = self.permesso_cominciato()
+        self.assertTrue(self.si_in_ritardo(arriva_dopo=5, detto_dopo=4)["mandato"])
+        self.assertEqual(domande.leggi(permesso)["risposta"]["scelta"], "S")
+
+    def test_l_inizio_della_frase_vale_una_volta_sola(self):
+        self.c.inizio_frase = 1.0
+        self.c.chiedi("che ore sono")
+        self.assertIsNone(self.c.inizio_frase)
+
     def test_dopo_averla_ascoltata_il_si_e_per_lei(self):
         identificativo = self.deploy()
         due = self.aspetta("contoso")

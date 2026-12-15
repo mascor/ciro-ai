@@ -758,7 +758,7 @@ function esaminaMicrofono(dati) {
         return;
       }
       attesaInvio = true;
-      inviaDiscorso(pezzi, pauseDiscorso.slice()).finally(() => {
+      inviaDiscorso(pezzi, pauseDiscorso.slice(), inizioDiscorso).finally(() => {
         attesaInvio = false;
       });
     }
@@ -830,7 +830,7 @@ function codificaWav(pezzi, frequenza) {
   return buffer;
 }
 
-async function inviaDiscorso(pezzi, pause) {
+async function inviaDiscorso(pezzi, pause, iniziato) {
   if (!pezzi.length || !ctxRec) return;
   const campioni = pezzi.reduce((totale, p) => totale + p.length, 0);
   if (campioni < ctxRec.sampleRate * 0.6) { // meno di 0,6 s: un rumore, non una frase
@@ -883,7 +883,7 @@ async function inviaDiscorso(pezzi, pause) {
     aggiungiMessaggio("io", testo);
     impostaFase("ascolto");
     segnalaAttivita();
-    await chiediAlCervello(testo, livello, pause);
+    await chiediAlCervello(testo, livello, pause, iniziato);
   } catch (errore) {
     console.warn(errore);
     evento("errore-ascolto", errore && errore.message);
@@ -893,14 +893,17 @@ async function inviaDiscorso(pezzi, pause) {
 }
 
 // Il cervello: OpenCode con il quadro delle sessioni e della posta.
-async function chiediAlCervello(testo, livello, pause) {
+// iniziato: quando hai cominciato a dire questa frase (performance.now); il server lo confronta con
+// l'inizio della domanda che Ciro stava leggendo, non con l'arrivo del testo trascritto (#136)
+async function chiediAlCervello(testo, livello, pause, iniziato) {
   impostaFase("penso");
   try {
     const risposta = await fetch("/api/cervello", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ testo, livello: livello || null, pause: pause || [],
-                             interrotto: performance.now() - interrottoAlle < 15000 }),
+                             interrotto: performance.now() - interrottoAlle < 15000,
+                             parlato: iniziato ? (performance.now() - iniziato) / 1000 : null }),
     });
     if (!risposta.ok) throw new Error("cervello non disponibile");
     const dato = await risposta.json();

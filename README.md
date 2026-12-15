@@ -74,6 +74,9 @@ sessions always fit on screen: with many of them the summaries get shorter and t
   second "read" exits with code 4 and writes nothing, so a session never acts twice.
 - **Short answers go only to what Ciro said last.** With two questions open and no project
   named, Ciro asks "Per quale progetto?" ("For which project?") instead of guessing.
+  If you started speaking within 2.5 seconds of a new question, your answer may still be
+  meant for what came before, so Ciro asks which one; the time counts from when you started
+  speaking, not from when the transcription arrives.
 - **Corrections**: "annulla" ("cancel") or "rispondi B" ("answer B") within 2 minutes send a
   correction to the session.
 - **Your rules**:
