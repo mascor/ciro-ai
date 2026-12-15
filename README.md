@@ -93,7 +93,9 @@ sessions always fit on screen: with many of them the summaries get shorter and t
 - **Few spoken alerts**: red appointments and questions that keep someone blocked are spoken
   at once. The other questions are announced together, once an hour, and never twice; on the
   page they appear immediately. An alert counts as said only when the voice starts it: one cut
-  off by an explanation, by switching Ciro off or by a page reload is spoken later. `"avvisi_ogni"` in `~/.config/faccia/impostazioni.json` is the
+  off by an explanation, by switching Ciro off, by a page reload or by a voice that fails to
+  load is spoken later, once and whole. An alert that started just before "3 spiega" does not
+  take the short answer away from the explained question. `"avvisi_ogni"` in `~/.config/faccia/impostazioni.json` is the
   number of minutes (default 60; 0 = every question as soon as it arrives).
 - **Who is blocked comes first**: a session that writes a line `Aspetta: <who>` (or
   `Waiting: <who>`) with its question puts it on top of the list, with the name, and Ciro

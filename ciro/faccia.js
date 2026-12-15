@@ -435,6 +435,10 @@ async function prossimo() {
     console.warn(errore);
     evento("errore-voce", errore && errore.message);
     stato.textContent = T("Voce non disponibile");
+    if (voce.primo && voce.avviso) { // non e' cominciato: niente meta' avviso, torna al server una volta (#138)
+      for (let i = coda.length - 1; i >= 0; i--) if (coda[i].avviso === voce.avviso) coda.splice(i, 1);
+      setTimeout(() => rimettiAvvisi([voce]), 20000); // non subito: se la voce e' giu' non gira a vuoto
+    }
   }
   prossimo();
 }

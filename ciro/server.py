@@ -1450,7 +1450,8 @@ def messaggi_per_la_pagina():
         with _coda_lock:
             persi = [k for k, c in _consegnati.items() if time.time() - c["quando"] > CONSEGNATO_MAX]
             persi = [_consegnati.pop(k)["messaggio"] for k in persi]
-        _rimetti_in_coda([m for m in persi if m.get("_chiavi")])
+        # una domanda, o «Riattivo gli avvisi?»: senza, Ciro resterebbe zitto (#138)
+        _rimetti_in_coda([m for m in persi if m.get("_chiavi") or m.get("da") == "silenzio"])
         with _coda_lock:
             presi = [m for m in _coda if not zitto or m.get("da") in PASSANO_IN_SILENZIO]
             _coda[:] = [m for m in _coda if not any(m is p for p in presi)]
@@ -1486,19 +1487,23 @@ def rimetti(identificativi):
 
 
 def voce_cominciata(numero, identificativo=None):
-    """La pagina ha cominciato a dire questo messaggio: da adesso vale come detto."""
-    with _coda_lock:
-        consegnato = _consegnati.pop(str(identificativo), None) if identificativo else None
-    if consegnato and consegnato["messaggio"].get("_al_via"):
-        consegnato["messaggio"]["_al_via"]()
-    if not isinstance(numero, int) or isinstance(numero, bool):
-        return
-    if numero == NESSUNA_DOMANDA:
-        _cervello.dimentica_sentite()
-    elif numero == RIATTIVO:
-        _cervello.riattiva_detta()
-    else:
-        _cervello.segna_sentita(numero)
+    """La pagina ha cominciato a dire questo messaggio: da adesso vale come detto.
+    Tutto in un passo (#139): giro_gruppo non vede la domanda ne' in volo ne' annunciata, e il
+    cervello non cambia stato mentre pensa a una risposta. Ordine dei lucchetti: cervello,
+    annunci, coda (come /api/cervello)."""
+    with _cervello_lock, _annunci_lock:
+        with _coda_lock:
+            consegnato = _consegnati.pop(str(identificativo), None) if identificativo else None
+        if consegnato and consegnato["messaggio"].get("_al_via"):
+            consegnato["messaggio"]["_al_via"]()
+        if not isinstance(numero, int) or isinstance(numero, bool):
+            return
+        if numero == NESSUNA_DOMANDA:
+            _cervello.dimentica_sentite()
+        elif numero == RIATTIVO:
+            _cervello.riattiva_detta()
+        else:   # con l'ora di consegna: partito prima di «3 spiega» non cambia la risposta (#139)
+            _cervello.segna_sentita(numero, consegnato["quando"] if consegnato else None)
 
 
 def frase_gruppo(chiavi, voci):

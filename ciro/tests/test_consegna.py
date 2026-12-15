@@ -5,6 +5,7 @@ Run from ciro/: python3 -m unittest tests.test_consegna
 """
 
 import threading
+import time
 import unittest
 
 from tests.test_avvisi_raggruppati import TestRaggruppati
@@ -156,6 +157,66 @@ class TestConsegna(TestRaggruppati):
         for filo in fili:
             filo.join(5)
         self.assertEqual(len(server.leggi_annunci()["detti"]), 30)
+
+    def riattivo(self):
+        """Ciro asked «Riattivo gli avvisi?»: the only message that passes during the silence."""
+        self.c.imposta_silenzio("una")
+        server._in_coda({"testo": self.c.chiedi_riattiva(subito=False), "da": "silenzio", "numero": server.RIATTIVO})
+        messaggio, = self.pagina()
+        self.assertTrue(messaggio["passa"])
+        return messaggio
+
+    def test_riattivo_senza_voce_torna_una_volta(self):            # issue 138
+        messaggio = self.riattivo()
+        server.rimetti([messaggio["id"]])                            # the voice could not be loaded
+        server.rimetti([messaggio["id"]])                            # a second give-back changes nothing
+        tornato, = self.pagina()
+        self.assertEqual(tornato["testo"], messaggio["testo"])
+        self.assertEqual(self.pagina(), [])
+
+    def test_riattivo_perso_dalla_pagina_si_ridice(self):          # issue 138
+        messaggio = self.riattivo()
+        for consegnato in server._consegnati.values():
+            consegnato["quando"] -= server.CONSEGNATO_MAX + 1
+        tornato, = self.pagina()                                     # otherwise the silence stays on
+        self.assertEqual(tornato["testo"], messaggio["testo"])
+        self.assertEqual(self.pagina(), [])
+
+    def test_riattivo_perso_ma_silenzio_finito_non_si_dice(self):  # issue 138
+        self.riattivo()
+        for consegnato in server._consegnati.values():
+            consegnato["quando"] -= server.CONSEGNATO_MAX + 1
+        self.c.imposta_silenzio(None)
+        self.assertEqual(self.pagina(), [])
+
+    def liberi(self, risultati):
+        """From another thread: which of the two locks could be taken right now."""
+        def prova():
+            for lucchetto in (server._annunci_lock, server._cervello_lock):
+                preso = lucchetto.acquire(blocking=False)
+                if preso:
+                    lucchetto.release()
+                risultati.append(preso)
+        filo = threading.Thread(target=prova)
+        filo.start()
+        filo.join(5)
+
+    def test_al_via_in_un_passo(self):                              # issue 139
+        """Between the pop from the delivered ones and «announced», the hourly round cannot run."""
+        risultati = []
+        server._consegnati["x"] = {"messaggio": {"testo": "", "_al_via": lambda: self.liberi(risultati)},
+                                   "quando": time.time()}
+        server.voce_cominciata(None, "x")
+        self.assertEqual(risultati, [False, False])
+
+    def test_sentita_non_cambia_il_cervello_mentre_pensa(self):    # issue 139
+        risultati = []
+        self.c.segna_sentita = lambda numero, consegnato_alle=None: self.liberi(risultati)
+        try:
+            server.voce_cominciata(3)
+        finally:
+            del self.c.segna_sentita
+        self.assertEqual(risultati, [False, False])
 
 
 def load_tests(_, __, ___):

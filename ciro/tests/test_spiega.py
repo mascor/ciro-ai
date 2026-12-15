@@ -88,6 +88,20 @@ class TestSpiega(BaseCiro):
         self.assertEqual(len(self.messaggi_a("ironworks")), 1)
         self.assertEqual(self.messaggi_a("contoso"), [])
 
+    def test_avviso_partito_prima_della_spiegazione(self):          # issue 139
+        """An alert already playing when «1 spiega» arrived: its start reaches the server after the
+        explanation was computed, but the explanation is heard after it, so «B» stays for the one."""
+        self.aspetta("ironworks")
+        due = self.aspetta("contoso")
+        server._consegnati["x"] = {"messaggio": {"testo": "", "numero": due}, "quando": time.time() - 3}
+        self.addCleanup(server._consegnati.pop, "x", None)
+        self.c.chiedi("1 spiega")
+        server.voce_cominciata(due, "x")
+        esito = self.c.chiedi("B")
+        self.assertTrue(esito["mandato"], esito)
+        self.assertEqual(len(self.messaggi_a("ironworks")), 1)
+        self.assertEqual(self.messaggi_a("contoso"), [])
+
     def test_poi_basta_la_lettera_anche_strutturata(self):
         prima = self.chiedi(progetto="ironworks")
         self.giro()
