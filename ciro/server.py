@@ -2749,6 +2749,9 @@ class Gestore(BaseHTTPRequestHandler):
                 with _cervello_lock:
                     _cervello.ultimo_livello = dato.get("livello")
                     _cervello.ultime_pause = dato.get("pause")
+                    parlato = dato.get("parlato")   # secondi da quando hai cominciato a parlare (#136)
+                    if isinstance(parlato, (int, float)) and not isinstance(parlato, bool):
+                        _cervello.inizio_frase = time.time() - min(max(float(parlato), 0.0), 60.0)
                     esito = _cervello.chiedi(testo)
                     if _cervello.da_imparare:   # una correzione: l'audio capito male va nel banco
                         impara_audio(_cervello.da_imparare)
