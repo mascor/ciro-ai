@@ -87,9 +87,17 @@ class BaseCiro(unittest.TestCase):
                             argomenti.pop("opzioni"), operazione, argomenti.pop("bloccato"),
                             **argomenti)
 
-    def giro(self):
+    def giro(self, voce=True):
         for filo in server.giro_domande():
             filo.join(10)
+        if voce:
+            self.pronuncia(self.coda())
+
+    @staticmethod
+    def pronuncia(messaggi):
+        """The page has started to say these messages: only now they count as said (#132)."""
+        for messaggio in messaggi:
+            messaggio.pop("_al_via", lambda: None)()
 
     def coda(self):
         with server._coda_lock:
@@ -744,6 +752,7 @@ class TestCodaAlRisveglio(BaseCiro):
         self.assertEqual(len(risultato), 1)
         self.assertIn("4 domande", risultato[0]["testo"])
         self.assertIn("alpha", risultato[0]["testo"])
+        self.pronuncia(risultato)
         # a short answer now must not go to a question Ciro never read aloud
         self.assertEqual(server._cervello.ultimo_detto.get("tipo"), "avviso")
 

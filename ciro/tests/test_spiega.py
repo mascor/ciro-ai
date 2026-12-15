@@ -187,6 +187,19 @@ class TestSpiega(BaseCiro):
         for pezzo in ("Il cliente apre lunedì.", "Quale schema uso", "B) uno spazio per cliente", "consiglia: A", "la creazione degli spazi"):
             self.assertIn(pezzo, testo)
 
+    def test_materiale_di_un_deploy_di_prova(self):                  # issue 131
+        identificativo = self.chiedi(operazione="deploy-prova", ambiente="prova", condizioni=["test-ok"],
+                                     opzioni={"A": "aspetta lunedì", "B": "pubblica adesso"}, raccomanda="B")
+        self.giro()
+        testo = server.materiale_domanda(identificativo)
+        self.assertIn("A) autorizza questa volta: pubblica adesso", testo)   # the letters Ciro accepts
+        self.assertIn("C) rimanda", testo)
+        self.assertNotIn("aspetta lunedì", testo)
+        self.assertNotIn("consiglia: B", testo)                              # here B means «always»
+        self.c.chiedi("1 spiega")
+        self.assertTrue(self.c.chiedi("A")["mandato"])
+        self.assertEqual(domande.leggi(identificativo)["risposta"]["scelta"], "B")
+
 
 class TestMessaggioDellaSessione(unittest.TestCase):
     def test_stampa_l_ultimo_messaggio_intero(self):
