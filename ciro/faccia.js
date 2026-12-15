@@ -1333,8 +1333,13 @@ function disegnaAttese(elenco) {
 
 // Testo grande quanto permette lo schermo (anche una TV vista da lontano): si riduce
 // solo se serve a far entrare tutte le voci; sotto il minimo la colonna scorre.
+// #144: la stessa grandezza di --base in stile.css (clamp(15px, 1.05vw, 22px)), per tutti i riquadri
+function testoBase() {
+  return Math.max(15, Math.min(22, Math.round(innerWidth * 0.0105)));
+}
+
 function adattaAttese() {
-  const massimo = Math.max(16, Math.min(28, Math.round(innerWidth * 0.0105)));   // #124: il posto va a Ciro
+  const massimo = testoBase();   // #144: come gli altri riquadri (prima fino a 28 px)
   const minimo = Math.max(15, Math.round(innerWidth * 0.0084));
   const prove = [[massimo, 5]];
   for (let px = massimo - 1; px >= minimo; px--) prove.push([px, 3]);
@@ -1661,7 +1666,7 @@ const pannelloDestra = document.getElementById("pannello-destra");
 function adattaSessioni() {
   const entra = () => pannelloSessioni.scrollHeight <= pannelloSessioni.clientHeight + 1;
   const prove = [];   // [px, righe di sintesi, righe fitte]
-  const massimo = Math.max(14, Math.min(24, Math.round(innerWidth * 0.01)));
+  const massimo = testoBase();   // #144: come gli altri riquadri (prima fino a 24 px)
   for (const righe of [3, 2]) prove.push([massimo, righe]);
   // sotto queste misure, da lontano, non si legge: meglio togliere qualcosa (issue #107)
   const conSintesi = innerWidth * 0.0075, soloNomi = innerWidth * 0.0068;

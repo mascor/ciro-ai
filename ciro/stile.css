@@ -1535,3 +1535,45 @@ button {
     background: #d3222f;
   }
 }
+
+/* ------------------------------------------------------------------
+   15/12/2026 (issue #144): una sola grandezza di testo in tutti i riquadri.
+   L'utente: le grandezze diverse danno fastidio. Due livelli soli:
+   --base per il testo (circa 20 px a 1920) e --piccolo per titoli di gruppo,
+   etichette, orari e pulsanti (0,8 della base). faccia.js parte dalla stessa base
+   (testoBase) e la riduce solo se un riquadro non entra. */
+@media (min-width: 861px) {
+  :root, #scena { --base: clamp(15px, 1.05vw, 22px); --piccolo: calc(var(--base) * .8); }
+
+  /* titoli dei riquadri: tutti uguali */
+  #pannello > h2, #pannello-destra h2, #pannello-issue h2 {
+    font-size: var(--base);
+    font-weight: 700;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    color: var(--testo);
+  }
+  #comandi-alto button, #stato { font-size: var(--piccolo); }
+
+  /* messaggi con Ciro e campo per scrivergli */
+  #sottotitoli p, #chat-testo, #chat-form button { font-size: var(--base); }
+  #sottotitoli b { font-size: .8em; }
+
+  /* sessioni: nome e sintesi alla stessa grandezza, il nome in grassetto */
+  #pannello-destra #pannello-sessioni .nome { font-size: 1em; font-weight: 700; }
+  #pannello-destra #pannello-sessioni .mini { font-size: .8em; }
+  #pannello-destra #pannello-sessioni li.testata-gruppo { font-size: .8em; }
+
+  /* «Ti aspettano»: la base la dà faccia.js; qui solo i due livelli */
+  .attesa-testa span, .attesa-testa .numero-domanda { font-size: .8em; }
+  #pannello-attese .opzioni button { font-size: 1em; }
+  #pannello-attese .vuoto, #attese-domande li.vuoto { font-size: 1em; }
+  .casella-testa { font-size: .8em; }
+  .messaggio .chi, .messaggio.corta .chi, .messaggio .testo { font-size: 1em; }
+  .messaggio .numero-domanda, .messaggio .quando, .messaggio .motivo,
+  .messaggio.urgente .chi::after, .spazi-chiusi { font-size: .8em; }
+
+  /* issue */
+  #pannello-issue:not([hidden]) { font-size: var(--base); }
+  #elenco-issue .segno-urgente { font-size: .8em; }
+}
