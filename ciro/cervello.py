@@ -595,6 +595,10 @@ def imposta(chiave, valore):
 
 FILE_MUTO = Path.home() / ".config/faccia/muto"
 
+# «leggi» dopo il riepilogo dell'accensione (#153)
+LEGGI = {"leggi", "leggile", "leggimele", "leggi le domande", "leggimi le domande", "leggi la prima",
+         "read", "read them", "read the questions", "read the first"}
+
 # ringraziamenti e saluti senza richiesta: niente modello, niente risposta
 CHIACCHIERA = {"grazie", "grazie mille", "grazie ciro", "ok grazie", "perfetto grazie",
                "grazie a tutti", "ok", "va bene", "bene", "ciao", "a dopo"}
@@ -1384,6 +1388,28 @@ class Cervello:
         self.lettera_sospesa = lettera
         return self._detto(testo, self._quale_domanda(), False)
 
+    def _comando_leggi(self, testo):
+        """«leggi», «leggile», «leggi le domande», «read»: la prima domanda aperta, prima chi tiene
+        fermo qualcuno (#153). None se e' altro."""
+        detto = re.sub(r"\s+", " ", re.sub(r"[^\w'àèéìòù]+", " ", testo.lower())).strip()
+        detto = re.sub(r"^ciro ", "", detto)
+        if detto not in LEGGI:
+            return None
+        aperte = self._domande_numerate()
+        if not aperte:
+            return self._detto(testo, t("Non ci sono domande per te."), False)
+        fermi = set()
+        if self.numera:
+            try:
+                fermi = {v.get("chiave") for v in self.numera() if v.get("fermo")}
+            except Exception:  # noqa: BLE001
+                fermi = set()
+        voce = min(aperte, key=lambda v: (v["chiave"] not in fermi, v["numero"]))
+        self._richiama(voce)
+        frase = voce.get("frase") or voce.get("progetto") or ""
+        return self._detto(testo, t("Domanda %s, ") % modulo_numeri.parola(voce["numero"], lingua())
+                           + frase[:1].lower() + frase[1:], False)
+
     def _quale_domanda(self):
         aperte = self._domande_numerate()   # un messaggio di Chat non si risponde per numero
         if not aperte:
@@ -1944,7 +1970,7 @@ class Cervello:
         # «Riattivo gli avvisi?», «riattiva gli avvisi»; «3 spiega», «non ho capito la tre»;
         # «cosa mi sono perso?» dall'ultima volta che hai parlato con Ciro; «pausa progetti
         # [tranne X]» / «riprendi i progetti»: subito, senza modello
-        for comando in (self._comando_silenzio, self._comando_spiega,
+        for comando in (self._comando_silenzio, self._comando_spiega, self._comando_leggi,
                         lambda detto: self._cosa_mi_sono_perso(detto, prima_di_ora), self._comando_pausa):
             fatto = comando(testo)
             if fatto is not None:

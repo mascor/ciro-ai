@@ -747,20 +747,69 @@ class TestCodaAlRisveglio(BaseCiro):
             chiave = "%s|domanda|x" % progetto
             chiavi.add(chiave)
             voci.append({"testo": "Da %s: x?" % progetto, "da": "avvisi", "chiave": chiave,
-                         "progetto": progetto, "quando": time.time()})
+                         "progetto": progetto, "quando": time.time(), "_chiavi": [chiave]})
         risultato = server.filtra_coda(voci, attuali=chiavi)
         self.assertEqual(len(risultato), 1)
-        self.assertIn("4 domande", risultato[0]["testo"])
-        self.assertIn("alpha", risultato[0]["testo"])
+        self.assertEqual(risultato[0]["testo"], "Hai 4 domande. Di' «leggi» per sentirle.")
         self.pronuncia(risultato)
         # a short answer now must not go to a question Ciro never read aloud
         self.assertEqual(server._cervello.ultimo_detto.get("tipo"), "avviso")
 
-    def test_tre_domande_si_dicono_tutte(self):
-        chiavi = {"a|domanda|x", "b|domanda|x", "c|domanda|x"}
+    def test_due_domande_una_frase_sola(self):
+        chiavi = {"a|domanda|x", "b|domanda|x"}
         voci = [{"testo": "Da %s: x?" % c[0], "da": "avvisi", "chiave": c, "progetto": c[0],
-                 "quando": time.time()} for c in sorted(chiavi)]
-        self.assertEqual(len(server.filtra_coda(voci, attuali=chiavi)), 3)
+                 "quando": time.time(), "_chiavi": [c]} for c in sorted(chiavi)]
+        risultato = server.filtra_coda(voci, attuali=chiavi)
+        self.assertEqual([m["testo"] for m in risultato], ["Hai 2 domande. Di' «leggi» per sentirle."])
+
+
+class TestAccensione(BaseCiro):
+    """#153: switched on with questions waiting, Ciro says one sentence and waits for «leggi»."""
+
+    FERMO = "Contesto: pronto.\nAspetta: Bianchi (collega)"
+
+    def setUp(self):
+        super().setUp()
+        server._cervello.numera = server.attese      # as in server.py: «leggi» knows who is blocking
+
+    def al_risveglio(self):
+        self.giro(voce=False)                     # Ciro slept: the questions piled up
+        with server._coda_lock:
+            messaggi, server._coda[:] = list(server._coda), []
+        messaggi = server.filtra_coda(messaggi)
+        self.pronuncia(messaggi)
+        return [m["testo"] for m in messaggi]
+
+    def test_nessuna_domanda_niente(self):
+        self.assertEqual(self.al_risveglio(), [])
+        self.assertEqual(server._cervello.chiedi("leggi")["risposta"], "Non ci sono domande per te.")
+
+    def test_una_domanda_si_dice_intera(self):
+        self.chiedi(progetto="ironworks")
+        dette = self.al_risveglio()
+        self.assertEqual(len(dette), 1)
+        self.assertTrue(dette[0].startswith("Domanda uno, da ironworks: Quale schema uso"), dette[0])
+
+    def test_cinque_domande_un_riassunto_poi_leggi(self):
+        primo = self.chiedi(progetto="ironworks")
+        bloccante = self.chiedi(progetto="contoso", domanda="Unisco la modifica?", testo=self.FERMO)
+        self.chiedi(progetto="atlas", domanda="Cancello la cartella?")
+        self.chiedi(progetto="ironworks", domanda="Riavvio il server?", testo=self.FERMO)
+        self.chiedi(progetto="contoso", domanda="Apro la milestone?")
+        dette = self.al_risveglio()
+        self.assertEqual(dette, ["Hai 5 domande, 2 tengono fermo qualcuno. Di' «leggi» per sentirle."])
+        self.assertFalse(server._cervello.chiedi("sì")["mandato"])   # nobody heard a question yet
+        letta = server._cervello.chiedi("leggi")["risposta"]
+        self.assertTrue(letta.startswith("Domanda due, da contoso: Unisco la modifica?"), letta)
+        self.assertTrue(server._cervello.chiedi("sì")["mandato"])   # the short answer goes to that one
+        self.assertNotEqual(domande.leggi(bloccante).get("stato"), "in-attesa")
+        self.assertEqual(domande.leggi(primo).get("stato"), "in-attesa")
+
+    def test_una_che_tiene_fermo(self):
+        self.chiedi(progetto="ironworks", testo=self.FERMO)
+        self.chiedi(progetto="atlas", domanda="Cancello la cartella?")
+        self.assertEqual(self.al_risveglio(),
+                         ["Hai 2 domande, una tiene fermo qualcuno. Di' «leggi» per sentirle."])
 
 
 class TestAvvisiSoloDomande(BaseCiro):
