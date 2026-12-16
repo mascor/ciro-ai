@@ -43,10 +43,13 @@ Most of the page (about two thirds) is for what needs you:
 | **Sessions**: one card per open Claude Code session, with its state, how long it has been in that state and a one-line summary, grouped by the owner of the repository. Click a session to move its project to another group. In each group the sessions waiting for you go first, with an amber background and a slowly "breathing" border | Red calendar appointments first (closest first, with a «Lo gestisco» button), then the questions of the sessions, in the same groups as the session list and oldest first in each group, with a button for each option |
 | | Google Chat in a second column, one card per account, urgent messages on top. On a narrower window the two columns become one |
 | | **Ciro**, at the bottom right: the face moves its mouth with the real audio and sleeps when switched off. Next to it the last messages between you and Ciro, and the field to write to it |
+| | **To handle on GitHub**, at the bottom left of the main area: the issues assigned to you, the pull requests waiting for your approval (in violet) and the URGENT issues of your repositories, by project, URGENT first. Read with the GitHub CLI every 5 minutes |
 
 The text follows the size of the window, so the page can be read from a distance on a TV. The
 sessions always fit on screen: with many of them the summaries get shorter and then disappear.
 «Waiting for you» gets smaller only down to a readable size, then it scrolls.
+On a tablet in portrait «Waiting for you» takes the top 60% of the screen and Ciro, with the
+field to write to it, the rest; the sessions stay on the Mac.
 
 ---
 
