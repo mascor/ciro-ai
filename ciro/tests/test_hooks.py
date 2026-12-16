@@ -104,6 +104,31 @@ class TestHook(BaseHook):
         self.assertEqual(uscita["updatedInput"]["answers"], {"Quale database uso?": "SQLite"})
         self.assertEqual(uscita["updatedInput"]["questions"], DOMANDA["tool_input"]["questions"])
 
+    def test_permesso_per_una_domanda_mostra_la_domanda(self):
+        # issue #151: mai «Vuole usare AskUserQuestion. Consento?»
+        dato = dict(DOMANDA, hook_event_name="PermissionRequest")
+        filo, esito = self.in_corso(dato)
+        scheda = domande.elenca()[0]
+        testo = json.dumps(scheda, ensure_ascii=False)
+        self.assertIn("Quale database uso?", testo)
+        self.assertNotIn("AskUserQuestion", testo)
+        self.assertNotIn("Consento", testo)
+        self.assertTrue(self.c.chiedi("tre")["mandato"])
+        filo.join(5)
+        decisione = esito["uscita"]["hookSpecificOutput"]["decision"]
+        self.assertEqual(esito["uscita"]["hookSpecificOutput"]["hookEventName"], "PermissionRequest")
+        self.assertEqual(decisione["behavior"], "allow")
+        self.assertEqual(decisione["updatedInput"]["answers"], {"Quale database uso?": "MySQL"})
+
+    def test_permesso_per_piu_domande_resta_nel_terminale(self):
+        dato = json.loads(json.dumps(dict(DOMANDA, hook_event_name="PermissionRequest")))
+        dato["tool_input"]["questions"].append(dict(dato["tool_input"]["questions"][0], question="E il backup?"))
+        self.assertIsNone(server.gestisci_hook(dato, attesa=1))
+        dato["tool_input"]["questions"] = dato["tool_input"]["questions"][:1]
+        dato["tool_input"]["questions"][0]["multiSelect"] = True
+        self.assertIsNone(server.gestisci_hook(dato, attesa=1))
+        self.assertEqual(domande.elenca(), [])
+
     def test_scelta_multipla_resta_nel_terminale(self):
         dato = json.loads(json.dumps(DOMANDA))
         dato["tool_input"]["questions"][0]["multiSelect"] = True

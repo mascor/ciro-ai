@@ -1933,16 +1933,9 @@ def _domanda_da_hook(dato):
     progetto = os.path.basename(str(dato.get("cwd") or "").rstrip("/")) or "sessione"
     strumento = str(dato.get("tool_name") or "")
     ingresso = dato.get("tool_input") if isinstance(dato.get("tool_input"), dict) else {}
-    if evento == "PermissionRequest" and strumento:
-        frase = riassunto_permesso(strumento, ingresso)
-
-        def risposta(scelta):
-            decisione = {"behavior": "allow"} if scelta == "S" else {
-                "behavior": "deny", "message": "Negato da %s tramite Ciro." % modulo_cervello.NOME_UTENTE}
-            return {"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": decisione}}
-        return (progetto, t("Permesso: %s") % strumento, frase[:1].upper() + frase[1:] + ". " + t("Consento?"),
-                {"S": t("consenti"), "N": t("nega")}, "permesso", risposta)
-    if evento == "PreToolUse" and strumento == "AskUserQuestion":
+    if strumento == "AskUserQuestion" and evento in ("PreToolUse", "PermissionRequest"):
+        # issue #151: anche la richiesta di permesso per AskUserQuestion porta la domanda vera,
+        # mai «Vuole usare AskUserQuestion. Consento?», a cui non si sa cosa rispondere
         domande_hook = ingresso.get("questions") or []
         if len(domande_hook) != 1 or domande_hook[0].get("multiSelect"):
             return None   # piu' domande o scelta multipla: nel terminale
@@ -1954,10 +1947,22 @@ def _domanda_da_hook(dato):
 
         def risposta(scelta):
             nuovo = dict(ingresso, answers={str(domanda.get("question") or ""): opzioni[scelta]})
+            if evento == "PermissionRequest":
+                return {"hookSpecificOutput": {"hookEventName": "PermissionRequest",
+                                               "decision": {"behavior": "allow", "updatedInput": nuovo}}}
             return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow",
                                            "updatedInput": nuovo}}
         return (progetto, str(domanda.get("header") or "domanda"), _corto(domanda.get("question"), 280),
                 opzioni, "scelta", risposta)
+    if evento == "PermissionRequest" and strumento:
+        frase = riassunto_permesso(strumento, ingresso)
+
+        def risposta(scelta):
+            decisione = {"behavior": "allow"} if scelta == "S" else {
+                "behavior": "deny", "message": "Negato da %s tramite Ciro." % modulo_cervello.NOME_UTENTE}
+            return {"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": decisione}}
+        return (progetto, t("Permesso: %s") % strumento, frase[:1].upper() + frase[1:] + ". " + t("Consento?"),
+                {"S": t("consenti"), "N": t("nega")}, "permesso", risposta)
     return None
 
 
