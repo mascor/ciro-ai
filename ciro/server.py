@@ -31,6 +31,7 @@ import chat as modulo_chat
 import nome as modulo_nome
 import numeri as numeri_parlati
 import testi as modulo_testi  # noqa: E402
+import ascolto_apple  # noqa: E402
 import whisper_caricato  # noqa: E402
 
 # domande strutturate: registro, coordinatore e posta (stessa cartella di posta.py)
@@ -403,6 +404,46 @@ def trascrivi_hex(percorso):
     return testo
 
 
+PAROLE_FISSE = ("Ciro", "Claude", "Claude Code", "DeepSeek", "OpenCode", "GitHub")
+
+
+def lingua_apple():
+    return "en-US" if lingua_whisper() == "en" else "it-IT"
+
+
+_apple = ascolto_apple.AscoltoApple(lingua_apple, registra)
+
+
+def parole_note():
+    """I nomi che il riconoscimento di macOS deve aspettarsi (#168): progetti delle sessioni,
+    quelli scelti nelle impostazioni (parole_ascolto) e i nomi degli strumenti."""
+    parole = list(PAROLE_FISSE) + list(modulo_cervello.leggi_impostazioni().get("parole_ascolto") or [])
+    for sessione in modulo_cervello.leggi_sessioni() or []:
+        progetto = str(sessione.get("progetto") or "").strip()
+        if progetto:
+            parole.append(progetto)
+    return list(dict.fromkeys(parole))[:100]
+
+
+def trascrivi_apple(percorso):
+    """Il riconoscimento di macOS (#168). None se e' spento o non risponde, "" se non ha sentito
+    niente: in tutti e due i casi decide whisper, come prima (per esempio una «A» detta da sola)."""
+    if not ascolto_apple.scelto(modulo_cervello.leggi_impostazioni()):
+        return None
+    inizio = time.time()
+    sentito = _apple.trascrivi(percorso, parole_note() if _apple.pronto else ())
+    if sentito is None:
+        return None
+    testo = pulisci_trascrizione(sentito)
+    registra("ascolto-apple", secondi=round(time.time() - inizio, 2), testo=testo[:120])
+    return testo
+
+
+def accendi_apple():
+    if ascolto_apple.scelto(modulo_cervello.leggi_impostazioni()):
+        _apple.avvia()
+
+
 def opzioni_vad():
     # VAD tarato sulla voce vera: con i valori predefiniti una «A» detta da sola
     # (sotto 250 ms) veniva scartata; 80 ms e 200 ms di margine la tengono
@@ -429,6 +470,7 @@ def accendi_whisper_caricati():
 def spegni_whisper_caricati():
     for caricato in list(_whisper_caricati.values()):
         caricato.ferma()
+    _apple.ferma()
 
 
 def trascrivi_whisper(percorso, durata, grande=False):
@@ -469,8 +511,10 @@ def trascrivi(byte_audio, grande=False):
                         "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", str(pronto)],
                        check=True, timeout=60)
         durata = max(0, pronto.stat().st_size - 44) / 32000.0
+        testo = trascrivi_apple(pronto)   # prima macOS (#168); se non sente niente, come prima
         # grande=True vuol dire "aspetta il nome": lì resta il modello grande di whisper
-        testo = None if (durata <= AUDIO_BREVE or grande) else trascrivi_hex(pronto)
+        if not testo:
+            testo = None if (durata <= AUDIO_BREVE or grande) else trascrivi_hex(pronto)
         if not testo:
             testo = trascrivi_whisper(pronto, durata, grande=grande)
         # whisper "sente" queste frasi nel rumore; un "grazie" da solo non chiede
@@ -2833,6 +2877,7 @@ def avvia(porta):
     threading.Thread(target=sorveglia_domande, daemon=True).start()
     threading.Thread(target=sorveglia_calendario, daemon=True).start()
     threading.Thread(target=accendi_whisper_caricati, daemon=True).start()
+    threading.Thread(target=accendi_apple, daemon=True).start()
     atexit.register(spegni_whisper_caricati)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))   # «ciro riavvia»: spegne anche i whisper-server
     server.serve_forever()

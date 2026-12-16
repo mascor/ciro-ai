@@ -259,6 +259,7 @@ Everything has a default; these environment variables change it:
 | `CIRO_PYTHON` | Python with `kokoro-onnx` | `~/.local/share/kokoro/venv/bin/python` |
 | `CIRO_MODELLO_DIRETTO` | DeepSeek API model, used when a key is in the Keychain (`ciro-deepseek`) or in `DEEPSEEK_API_KEY` | `deepseek-flash` |
 | `CIRO_DEEPSEEK_RAGIONA` | `1` lets the DeepSeek API model reason before answering (slower; off so the reasoning cannot use up the answer) | off |
+| `CIRO_RICONOSCIMENTO` | speech engine on macOS: `apple` (macOS 26 SpeechAnalyzer, built from `ciro/macos/ascolta.swift` on first start; whisper when it hears nothing) or `whisper`. Also the `riconoscimento` setting; `parole_ascolto` adds names to recognise | `apple` |
 | `FACCIA_MODELLO` | OpenCode model, used when there is no key or the API does not answer | `deepseek/deepseek-flash` |
 | `FACCIA_VELOCITA` | voice speed | `1.1` |
 | `FACCIA_PORTA` | local port | `8765` |

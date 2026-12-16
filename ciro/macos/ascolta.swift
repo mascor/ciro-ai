@@ -3,6 +3,8 @@
 //
 //   swiftc -O -parse-as-library ascolta.swift -o ascolta
 //   ./ascolta --lingua it-IT voce1.wav voce2.wav
+//   ./ascolta --lingua it-IT --resta      # Ciro (#168): una richiesta JSON per riga su stdin,
+//                                         # {"file": "...", "parole": ["ironworks", ...]}
 import AVFoundation
 import Foundation
 import Speech
@@ -18,10 +20,15 @@ func riga(_ dati: [String: Any]) {
     fflush(stdout)
 }
 
-func trascrivi(_ percorso: String, locale: Locale) async throws -> String {
+func trascrivi(_ percorso: String, locale: Locale, parole: [String] = []) async throws -> String {
     let trascrittore = SpeechTranscriber(locale: locale, transcriptionOptions: [],
                                          reportingOptions: [], attributeOptions: [])
     let analizzatore = SpeechAnalyzer(modules: [trascrittore])
+    if !parole.isEmpty {   // nomi di progetti e sessioni: aiutano a riconoscerli (#168)
+        let contesto = AnalysisContext()
+        contesto.contextualStrings[AnalysisContext.ContextualStringsTag.general] = parole
+        try await analizzatore.setContext(contesto)
+    }
     let file = try AVAudioFile(forReading: URL(fileURLWithPath: percorso))
     let raccolta = Task { () throws -> String in
         var testo = ""
@@ -47,7 +54,7 @@ struct Ascolta {
             lingua = argomenti[posto + 1]
             argomenti.removeSubrange(posto...(posto + 1))
         }
-        if argomenti.isEmpty { errore("uso: ascolta [--lingua it-IT] file.wav ...") }
+        if argomenti.isEmpty { errore("uso: ascolta [--lingua it-IT] (--resta | file.wav ...)") }
         guard let locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: lingua)) else {
             errore("lingua non supportata: \(lingua)")
         }
@@ -59,6 +66,23 @@ struct Ascolta {
             }
         } catch {
             errore("modello non installato: \(error)")
+        }
+        if argomenti.first == "--resta" {   // Ciro: resta acceso, il modello caricato una volta
+            riga(["pronto": true])
+            while let testo = readLine() {
+                let richiesta = (try? JSONSerialization.jsonObject(with: Data(testo.utf8))) as? [String: Any] ?? [:]
+                let percorso = richiesta["file"] as? String ?? ""
+                let parole = richiesta["parole"] as? [String] ?? []
+                let inizio = Date()
+                do {
+                    let sentito = try await trascrivi(percorso, locale: locale, parole: parole)
+                    riga(["file": percorso, "testo": sentito, "secondi": Date().timeIntervalSince(inizio)])
+                } catch {
+                    riga(["file": percorso, "testo": "", "secondi": Date().timeIntervalSince(inizio),
+                          "errore": "\(error)"])
+                }
+            }
+            return
         }
         for percorso in argomenti {
             let inizio = Date()
