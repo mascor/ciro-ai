@@ -117,6 +117,56 @@ class TestConferme(BaseDomande):
         self.assertFalse(esito["mandato"], esito)
         self.aperta(permesso)
 
+    def permesso_sulla_pagina(self):
+        """An urgent permission handed to the page, not yet started by the voice."""
+        identificativo = self.chiedi(progetto="contoso", opzioni=SI_NO, raccomanda="S",
+                                     domanda="Cancello la cartella build?", testo="Aspetta: Rossi")
+        self.giro(voce=False)
+        messaggio, = [m for m in server.messaggi_per_la_pagina() if m.get("domanda_id") == identificativo]
+        return identificativo, messaggio
+
+    def test_l_inizio_della_frase_si_conta_dall_arrivo(self):                       # issue 158
+        """«sì» begun before the permission started, then kept waiting while Ciro was busy."""
+        server._cominciate.clear()
+        identificativo = self.deploy()
+        permesso = self.permesso_cominciato()
+        self.c.interrotta -= 5                                       # the permission started 5 s ago
+        self.c.sentite = [(chiave, quando - 5) for chiave, quando in self.c.sentite]
+        esito = server.risposta_cervello("sì", {"parlato": 1.5}, time.time() - 4)   # begun 5.5 s ago
+        self.assertFalse(esito["mandato"], esito)
+        self.assertIn("Quale domanda?", esito["risposta"])
+        self.aperta(permesso)
+        self.intatta(identificativo)
+
+    def test_una_voce_cominciata_prima_della_risposta_vale_prima(self):             # issue 158
+        """The page said «started» before the «sì» arrived, but the «sì» took Ciro first."""
+        server._cominciate.clear()
+        identificativo = self.deploy()
+        permesso, messaggio = self.permesso_sulla_pagina()
+        adesso = time.time()
+        server.registra_cominciata(messaggio["numero"], messaggio["id"], adesso - 3)
+        esito = server.risposta_cervello("sì", {"parlato": 1.0}, adesso)           # begun 2 s after it
+        self.assertEqual(server._cominciate, [])
+        self.assertFalse(esito["mandato"], esito)
+        self.assertIn("Quale domanda?", esito["risposta"])
+        self.aperta(permesso)
+        self.intatta(identificativo)
+
+    def test_una_voce_cominciata_dopo_la_risposta_aspetta(self):                    # issue 158
+        """The «sì» arrived before the permission started: it is for the confirmation."""
+        server._cominciate.clear()
+        identificativo = self.deploy()
+        permesso, messaggio = self.permesso_sulla_pagina()
+        adesso = time.time()
+        server.registra_cominciata(messaggio["numero"], messaggio["id"], adesso)
+        esito = server.risposta_cervello("sì", {"parlato": 0.5}, adesso - 1)
+        self.assertTrue(esito["mandato"], esito)
+        self.assertEqual(domande.leggi(identificativo)["risposta"]["scelta"], "A")
+        self.assertEqual(len(server._cominciate), 1)                 # applied later, in its turn
+        server.voce_cominciata(None)
+        self.assertEqual(server._cominciate, [])
+        self.aperta(permesso)
+
     def test_un_si_detto_dopo_averla_sentita_va_al_permesso(self):
         self.uscita = "Lo mando a contoso. AZIONE: invia | a=contoso | tipo=decisione | oggetto=x | testo=ok procedi"
         self.c.chiedi("di' a contoso di procedere")
