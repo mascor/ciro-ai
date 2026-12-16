@@ -137,8 +137,11 @@ EN = {
     "decisione": "decision",
     "conferma sul server": "confirmation on the server",
     "accesso": "access",
-    "Ci sono %d domande per te: da %s. Le trovi a sinistra; dimmi da quale parto.":
-        "There are %d questions for you: from %s. They are on the left; tell me where to start.",
+    "Hai %d domande, una tiene fermo qualcuno.": "You have %d questions, one is holding someone up.",
+    "Hai %d domande, %d tengono fermo qualcuno.": "You have %d questions, %d are holding someone up.",
+    "Hai %d domande.": "You have %d questions.",
+    "Di' «leggi» per sentirle.": "Say \"read\" to hear them.",
+    "Non ci sono domande per te.": "There are no questions for you.",
     "Non riesco a consegnare la risposta a %s.": "I can't deliver the answer to %s.",
     "Ho risposto %s a %s, per la tua regola: %s.": "I answered %s to %s, following your rule: %s.",
     "Riepilogo: %s.": "Summary: %s.",
