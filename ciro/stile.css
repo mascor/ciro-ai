@@ -1016,7 +1016,7 @@ button {
    «Ti aspettano», in due colonne: domande delle sessioni | Google Chat; dal #109, sotto,
    il riquadro di Ciro: gli ultimi messaggi, il campo per scrivergli e lui nell'angolo. Sotto 861 px valgono
    le regole della pagina stretta più in alto. */
-@media (min-width: 861px) {
+@media (min-width: 861px), (min-width: 561px) and (orientation: portrait) {
   :root, #scena {      /* anche :root: il campo per scrivere sta fuori dalla scena */
     --fascia: clamp(330px, 34vw, 700px);
     --destra: calc(100vw - var(--fascia));
@@ -1215,13 +1215,13 @@ button {
 }
 
 /* finestra non molto larga: «Ti aspettano» in una colonna sola che scorre */
-@media (min-width: 861px) and (max-width: 1180px) {
+@media (min-width: 861px) and (max-width: 1180px), (min-width: 561px) and (max-width: 860px) and (orientation: portrait) {
   :root, #scena { --ciro: clamp(104px, 17vh, 200px); --zona-ciro: clamp(200px, 31vh, 400px); }
   #pannello-attese { display: block; overflow-y: auto; scrollbar-width: thin; }
   #pannello-attese > ul { overflow: visible; }
   #pannello-attese > ul + ul { margin-top: 14px; }
 }
-@media (min-width: 861px) {
+@media (min-width: 861px), (min-width: 561px) and (orientation: portrait) {
   /* «Ti aspettano» resta ben visibile anche quando Ciro dorme */
   #scena.dorme #pannello { opacity: 1; }
   #scena.dorme #pannello-destra { opacity: .8; }
@@ -1305,7 +1305,7 @@ button {
 #menu-gruppo #menu-gruppo-chiudi { margin-left: auto; }
 
 /* nome e stato sulla stessa riga: con molte sessioni il testo resta leggibile */
-@media (min-width: 861px) {
+@media (min-width: 861px), (min-width: 561px) and (orientation: portrait) {
   #pannello-destra #pannello-sessioni { gap: .7em; padding-left: .6em; }   /* posto per il bordo colorato */
   #pannello-destra #pannello-sessioni li.testata-gruppo { margin-left: -.6em; }
   #pannello-destra #pannello-sessioni .dati { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: .8em; align-items: baseline; }
@@ -1317,7 +1317,7 @@ button {
 /* ------------------------------------------------------------------
    14/12/2026 (issue #104): pagina vista su una TV Full HD, da lontano. Colori pieni al
    posto delle velature, misure che crescono con lo schermo (em: la base la da' faccia.js). */
-@media (min-width: 861px) {
+@media (min-width: 861px), (min-width: 561px) and (orientation: portrait) {
   #scena { --testo: #f2f7fc; --testo-tenue: #a9bacb; color: var(--testo); }
   #pannello > h2 { font-size: clamp(22px, 1.3vw, 32px); }
   #pannello-destra h2 { font-size: clamp(16px, 1vw, 24px); }
@@ -1437,7 +1437,7 @@ button {
   0%, 100% { box-shadow: 0 0 0 0 transparent; border-color: var(--barra); }
   50% { box-shadow: inset 0 0 0 3px #fff; border-color: #fff; }
 }
-@media (min-width: 861px) and (prefers-reduced-motion: reduce) {
+@media (min-width: 861px) and (prefers-reduced-motion: reduce), (min-width: 561px) and (orientation: portrait) and (prefers-reduced-motion: reduce) {
   .attesa.lampeggia { animation: none; background: #1d2b42; box-shadow: none; }
 }
 
@@ -1453,7 +1453,7 @@ button {
    a sinistra. Per far posto (scelta dell'utente) i messaggi con Ciro si stringono
    a destra e Ciro diventa più piccolo. Sulla pagina stretta il box non c'è. */
 #pannello-issue { display: none; }
-@media (min-width: 861px) {
+@media (min-width: 861px), (min-width: 561px) and (orientation: portrait) {
   body.con-issue, body.con-issue #scena {
     --ciro: clamp(90px, 15vh, 200px);
     --zona-ciro: clamp(200px, 39vh, 510px);   /* un po' più alta: entrano le issue */
@@ -1542,7 +1542,7 @@ button {
    --base per il testo (circa 20 px a 1920) e --piccolo per titoli di gruppo,
    etichette, orari e pulsanti (0,8 della base). faccia.js parte dalla stessa base
    (testoBase) e la riduce solo se un riquadro non entra. */
-@media (min-width: 861px) {
+@media (min-width: 861px), (min-width: 561px) and (orientation: portrait) {
   :root, #scena { --base: clamp(15px, 1.05vw, 22px); --piccolo: calc(var(--base) * .8); }
 
   /* titoli dei riquadri: tutti uguali */
@@ -1576,4 +1576,41 @@ button {
   /* issue */
   #pannello-issue:not([hidden]) { font-size: var(--base); }
   #elenco-issue .segno-urgente { font-size: .8em; }
+}
+
+/* ------------------------------------------------------------------
+   16/12/2026 (issue #8): tablet. Le regole della pagina larga valgono anche per un
+   tablet in verticale (sopra i 560 px), con queste differenze. */
+
+/* finestra non molto larga (tablet in orizzontale, 1024x768): i pulsanti su una riga
+   sola, sopra il titolo; il campo per scrivere a Ciro su tutta la larghezza, sotto
+   le issue, invece che schiacciato accanto. */
+@media (min-width: 861px) and (max-width: 1180px), (min-width: 561px) and (max-width: 860px) and (orientation: portrait) {
+  #comandi-alto { max-width: calc(var(--destra) - 40px); }
+  #pannello { padding-top: var(--sotto-comandi, 76px); }
+  #pannello > h2 { min-height: 0; }
+  body.con-issue #chat { left: calc(var(--fascia) + 28px); }
+  #pannello-issue:not([hidden]) {
+    bottom: calc(var(--campo) + 20px);
+    height: calc(var(--zona-ciro) - var(--campo) - 32px);
+  }
+}
+
+/* tablet in verticale (scelta dell'utente del 16/12/2026): «Ti aspettano» in alto su
+   circa il 60% dell'altezza e tutte le domande raggiungibili scorrendo; sotto Ciro
+   piccolo, gli ultimi messaggi e il campo per scrivergli. Sessioni e issue restano
+   sul Mac. */
+@media (min-width: 561px) and (max-width: 860px) and (orientation: portrait) {
+  :root, #scena, body.con-issue, body.con-issue #scena {
+    --fascia: 0px;
+    --destra: 100vw;
+    --ciro: clamp(90px, 14vh, 160px);
+    --zona-ciro: 40vh;
+    --centro-ciro: calc(100vw - var(--ciro) / 2 - 30px);
+    --accanto-ciro: calc(var(--ciro) + 64px);
+    --dopo-issue: 28px;
+  }
+  #pannello-destra, #pannello-issue:not([hidden]) { display: none; }
+  #pannello { width: 100%; }
+  #sottotitoli p:nth-last-child(n + 3) { display: block; }   /* la regola della pagina stretta li nascondeva */
 }
