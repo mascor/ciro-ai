@@ -1520,6 +1520,7 @@ button {
   }
   #elenco-issue .issue a:hover { background: #1d2b42; }
   #elenco-issue .issue b { flex: none; color: var(--ciano); font-weight: 700; }
+  #elenco-issue .issue.pr b { color: #b7acff; }   /* PR da approvare (issue #148) */
   #elenco-issue .issue .titolo { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #elenco-issue .issue.urgente a { background: #4a1016; box-shadow: inset 4px 0 0 #d3222f; }
   #elenco-issue .issue.urgente b { color: #ffb3b3; }

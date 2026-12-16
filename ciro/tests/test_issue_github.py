@@ -49,6 +49,35 @@ class TestOrdina(unittest.TestCase):
         self.assertEqual(issue_github.ordina([{"number": 1}, {"repository": {"nameWithOwner": "a/b"}}, None or {}]), [])
 
 
+def pr(repo, numero, titolo, aggiornata="2026-12-01T10:00:00Z"):
+    return dict(issue(repo, numero, titolo, aggiornata=aggiornata), tipo="pr")
+
+
+class TestCosaTiAspetta(unittest.TestCase):
+    """#148: anche le PR da approvare e le URGENT non assegnate."""
+
+    def test_urgenti_poi_pr_poi_issue(self):
+        gruppi = issue_github.ordina([
+            issue("acme/alpha", 1, "Plain issue", aggiornata="2026-12-15T10:00:00Z"),
+            pr("acme/alpha", 9, "Old PR", aggiornata="2026-11-01T10:00:00Z"),
+            pr("acme/alpha", 8, "New PR", aggiornata="2026-12-10T10:00:00Z"),
+            issue("acme/alpha", 3, "Fire", ["URGENT"], aggiornata="2026-10-01T10:00:00Z"),
+        ])
+        alpha = gruppi[0]
+        self.assertEqual([(i["tipo"], i["numero"]) for i in alpha["issue"]],
+                         [("issue", 3), ("pr", 8), ("pr", 9), ("issue", 1)])
+
+    def test_trovata_da_due_ricerche_compare_una_volta(self):
+        assegnata = issue("acme/beta", 4, "Fire", ["URGENT"])
+        gruppi = issue_github.ordina([assegnata, dict(assegnata), pr("acme/beta", 5, "A PR"),
+                                      pr("Acme/Beta", 5, "A PR")])
+        self.assertEqual([i["numero"] for i in gruppi[0]["issue"]], [4, 5])
+        self.assertEqual(gruppi[0]["urgenti"], 1)
+
+    def test_senza_tipo_e_una_issue(self):
+        self.assertEqual(issue_github.ordina([issue("acme/gamma", 1, "x")])[0]["issue"][0]["tipo"], "issue")
+
+
 class TestAggiorna(unittest.TestCase):
     def setUp(self):
         with issue_github._lock:
