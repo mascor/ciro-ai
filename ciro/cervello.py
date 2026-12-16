@@ -1127,11 +1127,19 @@ class Cervello:
         return [v for v in self.numeri.elenco()
                 if not str(v.get("chiave", "")).startswith(("chat|", "calendario|"))]
 
-    def segna_sentita(self, numero):
+    def segna_sentita(self, numero, consegnato_alle=None):
         """La voce ha cominciato a leggere questa domanda (lo dice la pagina). Un avviso solo messo
-        in coda non conta: l'utente puo' non averlo ancora sentito (#121)."""
+        in coda non conta: l'utente puo' non averlo ancora sentito (#121).
+        consegnato_alle: quando il server l'ha dato alla pagina."""
         voce = self.numeri.cerca(numero)
         if voce and not str(voce["chiave"]).startswith(("chat|", "calendario|")):
+            silenzio = self.silenzio() or {}
+            if consegnato_alle is not None and silenzio.get("chiave") not in (None, voce["chiave"]) \
+                    and consegnato_alle <= float(silenzio.get("dal") or 0) + 2:
+                # dato alla pagina prima di «3 spiega» e partito mentre spiegava (#139): l'hai
+                # sentito, ma la spiegazione arriva dopo, e «S» resta per la domanda spiegata
+                self.numeri.segna_detta(voce["chiave"])
+                return
             numero_atteso = self.lettera_sospesa or self.conferma_lettera
             if self._dimentica_conferme():
                 self.interrotta = time.time()
