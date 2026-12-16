@@ -85,32 +85,59 @@ def _chiave_deepseek():
     return valore
 
 
+_ultimo_diretto = {"vuoto": False}   # l'ultima chiamata diretta ha dato una risposta vuota (#163)
+
+
 def _deepseek_diretto(prompt, timeout, gettoni=800):
+    """La risposta di DeepSeek, o None. Senza ragionamento (#163): Ciro resta veloce e i gettoni
+    non finiscono tutti nel ragionamento (CIRO_DEEPSEEK_RAGIONA=1 lo riaccende). Se la risposta
+    e' vuota perche' i gettoni sono finiti, riprova una volta con il doppio."""
+    _ultimo_diretto["vuoto"] = False
     chiave = _chiave_deepseek()
     if not chiave:
         return None
+    import urllib.error
     import urllib.request
-    corpo = json.dumps({"model": MODELLO_DIRETTO, "temperature": 0.3, "max_tokens": gettoni,
-                        "messages": [{"role": "user", "content": prompt}]}).encode("utf-8")
-    richiesta = urllib.request.Request(DEEPSEEK_URL, data=corpo, method="POST", headers={
-        "Authorization": "Bearer " + chiave, "Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(richiesta, timeout=timeout) as risposta:
-            dati = json.load(risposta)
-        testo = (dati["choices"][0]["message"]["content"] or "").strip()
-        if not testo:   # tutto speso a ragionare: senza questa riga sembrava «modello non collegato»
+    scadenza = time.time() + timeout
+    senza_ragionare = os.environ.get("CIRO_DEEPSEEK_RAGIONA") != "1"
+    for tentativo in range(2):
+        rimasti = scadenza - time.time()
+        if rimasti < 1:
+            break
+        corpo = {"model": MODELLO_DIRETTO, "temperature": 0.3, "max_tokens": gettoni * (tentativo + 1),
+                 "messages": [{"role": "user", "content": prompt}]}
+        if senza_ragionare:
+            corpo["thinking"] = {"type": "disabled"}
+        richiesta = urllib.request.Request(DEEPSEEK_URL, data=json.dumps(corpo).encode("utf-8"), method="POST",
+                                           headers={"Authorization": "Bearer " + chiave,
+                                                    "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(richiesta, timeout=rimasti) as risposta:
+                dati = json.load(risposta)
+        except Exception as errore:  # noqa: BLE001
+            # solo il tipo e il codice HTTP: il messaggio potrebbe contenere dati della richiesta
             registra({"ora": time.strftime("%Y-%m-%d %H:%M:%S"), "tipo": "errore-deepseek",
-                      "errore": "risposta vuota", "codice": dati["choices"][0].get("finish_reason")})
-        return testo or None
-    except Exception as errore:  # noqa: BLE001
-        # solo il tipo e il codice HTTP: il messaggio potrebbe contenere dati della richiesta
+                      "errore": type(errore).__name__, "codice": getattr(errore, "code", None)})
+            if isinstance(errore, urllib.error.HTTPError) and errore.code == 400 and senza_ragionare:
+                senza_ragionare = False   # un modello che non conosce «thinking»: si riprova senza
+                continue
+            return None
+        scelta = dati["choices"][0]
+        testo = (scelta["message"]["content"] or "").strip()
+        if testo:
+            return testo
+        # tutto speso a ragionare: senza questa riga sembrava «modello non collegato»
         registra({"ora": time.strftime("%Y-%m-%d %H:%M:%S"), "tipo": "errore-deepseek",
-                  "errore": type(errore).__name__, "codice": getattr(errore, "code", None)})
-        return None
+                  "errore": "risposta vuota", "codice": scelta.get("finish_reason"), "tentativo": tentativo + 1})
+        _ultimo_diretto["vuoto"] = True
+        if scelta.get("finish_reason") != "length":
+            break
+    return None
 
 
 SENZA_MODELLO = "senza-modello"
 CODICE_SENZA_MODELLO = 127
+MODELLO_MUTO = "modello-muto"   # c'e', ma non ha dato una risposta (#163)
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 # opencode c'e' ma il modello non e' collegato (nessun /connect): stessa spiegazione
 MODELLO_NON_COLLEGATO_RE = re.compile(r"model unavailable|provider not found|no provider|"
@@ -120,6 +147,7 @@ MODELLO_NON_COLLEGATO_RE = re.compile(r"model unavailable|provider not found|no 
 def chiedi_modello(prompt, timeout, gettoni=800):
     """(uscita, errore, codice) come _esegui: prima DeepSeek diretto, poi OpenCode."""
     prompt = senza_segreti(prompt)   # anche le domande aperte e la posta citate nel prompt (#130)
+    _ultimo_diretto["vuoto"] = False
     testo = _deepseek_diretto(prompt, min(timeout, 30), gettoni)
     if testo:
         return testo, "", 0
@@ -127,10 +155,17 @@ def chiedi_modello(prompt, timeout, gettoni=800):
         uscita, errore, codice = _esegui(["opencode", "run", "-m", MODELLO, "--archived", "--title", "faccia",
                                           prompt], timeout)
     except OSError:   # opencode non installato o fuori dal PATH, e nessuna chiave DeepSeek (issue #43)
+        if _ultimo_diretto["vuoto"]:
+            return "", MODELLO_MUTO, 1
         return "", SENZA_MODELLO, CODICE_SENZA_MODELLO
     errore = ANSI_RE.sub("", errore or "")
+    vuoto = _ultimo_diretto["vuoto"]
     if codice != 0 and MODELLO_NON_COLLEGATO_RE.search(errore):
+        if vuoto:   # DeepSeek c'e' e ha risposto vuoto: non e' «manca il modello» (#163)
+            return "", MODELLO_MUTO, 1
         return "", SENZA_MODELLO, CODICE_SENZA_MODELLO
+    if vuoto and (codice != 0 or not (uscita or "").strip()):
+        return "", MODELLO_MUTO, 1
     return uscita, errore, codice
 
 
@@ -1988,6 +2023,10 @@ class Cervello:
             self.storico.pop()
             return {"risposta": t("Non ho un modello per risponderti: collega DeepSeek in OpenCode con /connect, "
                                   "oppure metti la chiave nel Portachiavi (servizio ciro-deepseek)."),
+                    "azione": None, "mandato": False}
+        if errore == MODELLO_MUTO:
+            self.storico.pop()
+            return {"risposta": t("DeepSeek non mi ha dato una risposta. Ripeti tra un momento."),
                     "azione": None, "mandato": False}
         if codice != 0 or not uscita:
             dettaglio = (errore or "").strip().splitlines()
