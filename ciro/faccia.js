@@ -1458,8 +1458,8 @@ function disegnaDomande(elenco, tinta) {
 const pannelloSessioni = document.getElementById("pannello-sessioni");
 const contaSessioni = document.getElementById("conta-sessioni");
 
-// Le issue GitHub assegnate a te (issue #142): per progetto, URGENT in cima (l'ordine lo
-// decide il server). Si ridisegna solo quando cambiano, cosi' lo scorrimento resta dov'e'.
+// Quello che ti aspetta su GitHub (issue #142, #148): issue assegnate a te, PR da approvare
+// e URGENT, per progetto, URGENT in cima, poi le PR (l'ordine lo decide il server). Si ridisegna solo quando cambiano, cosi' lo scorrimento resta dov'e'.
 const pannelloIssue = document.getElementById("pannello-issue");
 const elencoIssue = document.getElementById("elenco-issue");
 const contaIssue = document.getElementById("conta-issue");
@@ -1495,14 +1495,14 @@ function disegnaIssue(dati) {
     elencoIssue.appendChild(testata);
     for (const issue of progetto.issue || []) {
       const riga = document.createElement("li");
-      riga.className = "issue" + (issue.urgente ? " urgente" : "");
+      riga.className = "issue" + (issue.urgente ? " urgente" : "") + (issue.tipo === "pr" ? " pr" : "");
       const link = document.createElement("a");
       link.href = issue.url;
       link.target = "_blank";
       link.rel = "noopener noreferrer";
       link.title = `${progetto.repo}#${issue.numero} ${issue.titolo}`;
       const numero = document.createElement("b");
-      numero.textContent = "#" + issue.numero;
+      numero.textContent = (issue.tipo === "pr" ? "PR " : "") + "#" + issue.numero;
       const titolo = document.createElement("span");
       titolo.className = "titolo";
       titolo.textContent = issue.titolo;

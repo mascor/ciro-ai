@@ -82,7 +82,7 @@ const EN_UI = {
   "da %d g": "for %d d",
   // right panel
   "Sessioni": "Sessions",
-  "Issue da gestire": "Issues to handle",
+  "Da gestire su GitHub": "To handle on GitHub",
   "nessuna issue": "no issues",
   "nessuna sessione aperta": "no open sessions",
   "Altre": "Other",
