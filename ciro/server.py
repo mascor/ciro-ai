@@ -1456,6 +1456,7 @@ def messaggi_per_la_pagina():
         with _coda_lock:
             presi = [m for m in _coda if not zitto or m.get("da") in PASSANO_IN_SILENZIO]
             _coda[:] = [m for m in _coda if not any(m is p for p in presi)]
+        presi = trattieni_mentre_aspetta(presi)
         pronti = filtra_coda(presi) if presi else []
         if not zitto and _cervello.silenzio():   # «3 spiega» e' arrivato mentre li preparavo
             fermi = [m for m in pronti if m.get("da") not in PASSANO_IN_SILENZIO]
@@ -1470,6 +1471,50 @@ def messaggi_per_la_pagina():
                 usciti.append(dict({k: v for k, v in messaggio.items() if not k.startswith("_")},
                                    id=identificativo, passa=messaggio.get("da") in PASSANO_IN_SILENZIO))
     return usciti
+
+
+_trattenute_viste = set()   # domande trattenute gia' guardate: un'urgente si annuncia una volta sola
+
+
+def _e_domanda(messaggio):
+    return messaggio.get("tipo") == "domanda" or messaggio.get("da") in ("avvisi", "raggruppate")
+
+
+def _trattenibile(messaggio):
+    """Una domanda che puo' aspettare: non il permesso di un hook, che scade in un minuto."""
+    if not _e_domanda(messaggio):
+        return False
+    if messaggio.get("domanda_id"):
+        try:
+            return domande.leggi(messaggio["domanda_id"]).get("canale") != "hook"
+        except Exception:  # noqa: BLE001
+            return True
+    return True
+
+
+def trattieni_mentre_aspetta(presi):
+    """#154: una domanda alla volta. Finche' Ciro aspetta la risposta a quella letta, le altre domande
+    restano in coda (il pannello le mostra subito); un'urgente si annuncia con una riga sola."""
+    trattenute = [m for m in presi if _trattenibile(m)]
+    if not trattenute or not _cervello.attende_risposta():
+        return presi
+    _rimetti_in_coda(trattenute)
+    presi = [m for m in presi if not any(m is r for r in trattenute)]
+    nuove = {c for m in trattenute for c in m.get("_chiavi") or m.get("chiavi") or ()} - _trattenute_viste
+    if not nuove:
+        return presi
+    try:
+        fermi = {v.get("chiave"): v for v in attese() if v.get("fermo")}
+    except Exception:  # noqa: BLE001
+        fermi = {}
+    for messaggio in trattenute:
+        urgenti = [c for c in messaggio.get("_chiavi") or messaggio.get("chiavi") or () if c in fermi and c in nuove]
+        if urgenti:
+            progetto = fermi[urgenti[0]].get("progetto") or t("una sessione")
+            presi.append({"testo": t("È arrivata una domanda urgente da %s. Di' «prossima» per sentirla.") % progetto,
+                          "da": "urgente-in-attesa", "quando": time.time()})
+    _trattenute_viste.update(nuove)
+    return presi
 
 
 def _rimetti_in_coda(messaggi):
@@ -1620,6 +1665,10 @@ def filtra_coda(voci, attuali=None, adesso=None):
                 tenute.append(messaggio)
                 registra("avviso", testo=messaggio["testo"])
             continue
+        chiavi_voce = voce.get("_chiavi") or ()
+        if chiavi_voce and _e_domanda(voce) and all(
+                _cervello.lette.get(c, 0) >= float(voce.get("quando") or adesso) for c in chiavi_voce):
+            continue   # letta nel frattempo con «leggi» o «prossima» (#154)
         if voce.get("domanda_id") and voce.get("tipo") == "domanda":
             try:
                 aperta = domande.leggi(voce["domanda_id"]).get("stato") == "in-attesa"
