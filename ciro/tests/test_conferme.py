@@ -103,6 +103,7 @@ class TestConferme(BaseDomande):
     def test_un_si_in_ritardo_dopo_due_domande_non_sceglie_l_ultima(self):          # issue 136
         libera = self.aspetta("atlas")                               # a session's question, just heard
         self.c.segna_sentita(libera)
+        self.c.attende = None                                        # «prossima» (#154): the next one may start
         permesso = self.permesso_cominciato()                        # then the permission starts
         self.c.sentite = [(chiave, quando - 3) for chiave, quando in self.c.sentite]
         self.c.inizio_frase = self.c.sentite[-1][1] + 0.4            # «sì» begun 0.4 s into it
