@@ -7,10 +7,14 @@ import io
 import json
 import os
 import unittest
+import urllib.error
 from unittest import mock
 
 from tests.test_consumi import server  # noqa: F401  (sets FACCIA_CONTESTO before import)
 import cervello
+
+
+DEEPSEEK = "https://api.deepseek.com/chat/completions"
 
 
 class Risposta(io.BytesIO):
@@ -76,6 +80,60 @@ class TestModelloDiretto(unittest.TestCase):
             cervello.chiedi_modello("domanda", 30)
         rete.assert_not_called()
         self.assertEqual(len(self.chiamate_opencode), 1)
+
+    def risposte(self, *contenuti):
+        """A fake DeepSeek answering in turn; a dict is (content, finish_reason), an int an HTTP error."""
+        richieste = []
+        coda = list(contenuti)
+
+        def finto_urlopen(richiesta, timeout):
+            richieste.append(json.loads(richiesta.data))
+            contenuto, motivo = coda.pop(0)
+            if isinstance(contenuto, int):
+                raise urllib.error.HTTPError(DEEPSEEK, contenuto, "errore", {}, None)
+            corpo = {"choices": [{"message": {"content": contenuto}, "finish_reason": motivo}]}
+            return Risposta(json.dumps(corpo).encode())
+        return richieste, finto_urlopen
+
+    def test_senza_ragionamento(self):                                # issue 163
+        richieste, finto = self.risposte(("Ciao", "stop"))
+        with mock.patch("urllib.request.urlopen", finto):
+            self.assertEqual(cervello.chiedi_modello("domanda", 30)[0], "Ciao")
+        self.assertEqual(richieste[0]["thinking"], {"type": "disabled"})
+
+    def test_risposta_vuota_riprova_con_piu_spazio(self):              # issue 163
+        richieste, finto = self.risposte(("", "length"), ("Eccomi", "stop"))
+        with mock.patch("urllib.request.urlopen", finto), mock.patch.object(cervello, "registra"):
+            uscita, _, codice = cervello.chiedi_modello("domanda", 30, 800)
+        self.assertEqual((uscita, codice), ("Eccomi", 0))
+        self.assertEqual([r["max_tokens"] for r in richieste], [800, 1600])
+        self.assertEqual(self.chiamate_opencode, [])
+
+    def test_due_risposte_vuote_non_dicono_che_manca_il_modello(self):  # issue 163
+        _, finto = self.risposte(("", "length"), ("", "length"))
+        cervello._esegui = lambda comando, timeout: ("", "Error: Model unavailable: deepseek", 1)
+        with mock.patch("urllib.request.urlopen", finto), mock.patch.object(cervello, "registra"):
+            esito = cervello.chiedi_modello("domanda", 30)
+        self.assertEqual(esito, ("", cervello.MODELLO_MUTO, 1))
+        c = cervello.Cervello()
+        with mock.patch.object(cervello, "chiedi_modello", return_value=esito):
+            risposta = c._rispondi("raccontami una barzelletta sui gatti")["risposta"]
+        self.assertNotIn("/connect", risposta)
+        self.assertIn("DeepSeek", risposta)
+
+    def test_modello_che_non_conosce_thinking(self):                   # issue 163
+        richieste, finto = self.risposte((400, None), ("Ciao", "stop"))
+        with mock.patch("urllib.request.urlopen", finto), mock.patch.object(cervello, "registra"):
+            self.assertEqual(cervello.chiedi_modello("domanda", 30)[0], "Ciao")
+        self.assertIn("thinking", richieste[0])
+        self.assertNotIn("thinking", richieste[1])
+
+    def test_ragionamento_riacceso_con_variabile(self):                # issue 163
+        os.environ["CIRO_DEEPSEEK_RAGIONA"] = "1"
+        richieste, finto = self.risposte(("Ciao", "stop"))
+        with mock.patch("urllib.request.urlopen", finto):
+            cervello.chiedi_modello("domanda", 30)
+        self.assertNotIn("thinking", richieste[0])
 
 
 if __name__ == "__main__":

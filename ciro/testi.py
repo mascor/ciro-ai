@@ -185,6 +185,8 @@ EN = {
     "oppure metti la chiave nel Portachiavi (servizio ciro-deepseek).":
         "I have no model to answer you: connect DeepSeek in OpenCode with /connect, "
         "or put the key in the Keychain (service ciro-deepseek).",
+    "DeepSeek non mi ha dato una risposta. Ripeti tra un momento.":
+        "DeepSeek gave me no answer. Say it again in a moment.",
     "Messaggi non letti": "Unread messages",
     "Chiusa la %s.": "Closed number %s.",
     "%s aspetta ancora la tua risposta.": "%s is still waiting for your answer.",
