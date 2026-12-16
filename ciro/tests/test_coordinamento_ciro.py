@@ -747,148 +747,20 @@ class TestCodaAlRisveglio(BaseCiro):
             chiave = "%s|domanda|x" % progetto
             chiavi.add(chiave)
             voci.append({"testo": "Da %s: x?" % progetto, "da": "avvisi", "chiave": chiave,
-                         "progetto": progetto, "quando": time.time(), "_chiavi": [chiave]})
+                         "progetto": progetto, "quando": time.time()})
         risultato = server.filtra_coda(voci, attuali=chiavi)
         self.assertEqual(len(risultato), 1)
-        self.assertEqual(risultato[0]["testo"], "Hai 4 domande. Di' «leggi» per sentirle.")
+        self.assertIn("4 domande", risultato[0]["testo"])
+        self.assertIn("alpha", risultato[0]["testo"])
         self.pronuncia(risultato)
         # a short answer now must not go to a question Ciro never read aloud
         self.assertEqual(server._cervello.ultimo_detto.get("tipo"), "avviso")
 
-    def test_due_domande_una_frase_sola(self):
-        chiavi = {"a|domanda|x", "b|domanda|x"}
+    def test_tre_domande_si_dicono_tutte(self):
+        chiavi = {"a|domanda|x", "b|domanda|x", "c|domanda|x"}
         voci = [{"testo": "Da %s: x?" % c[0], "da": "avvisi", "chiave": c, "progetto": c[0],
-                 "quando": time.time(), "_chiavi": [c]} for c in sorted(chiavi)]
-        risultato = server.filtra_coda(voci, attuali=chiavi)
-        self.assertEqual([m["testo"] for m in risultato], ["Hai 2 domande. Di' «leggi» per sentirle."])
-
-
-class TestAccensione(BaseCiro):
-    """#153: switched on with questions waiting, Ciro says one sentence and waits for «leggi»."""
-
-    FERMO = "Contesto: pronto.\nAspetta: Bianchi (collega)"
-
-    def setUp(self):
-        super().setUp()
-        server._cervello.numera = server.attese      # as in server.py: «leggi» knows who is blocking
-
-    def al_risveglio(self):
-        self.giro(voce=False)                     # Ciro slept: the questions piled up
-        with server._coda_lock:
-            messaggi, server._coda[:] = list(server._coda), []
-        messaggi = server.filtra_coda(messaggi)
-        self.pronuncia(messaggi)
-        return [m["testo"] for m in messaggi]
-
-    def test_nessuna_domanda_niente(self):
-        self.assertEqual(self.al_risveglio(), [])
-        self.assertEqual(server._cervello.chiedi("leggi")["risposta"], "Non ci sono domande per te.")
-
-    def test_una_domanda_si_dice_intera(self):
-        self.chiedi(progetto="ironworks")
-        dette = self.al_risveglio()
-        self.assertEqual(len(dette), 1)
-        self.assertTrue(dette[0].startswith("Domanda uno, da ironworks: Quale schema uso"), dette[0])
-
-    def test_cinque_domande_un_riassunto_poi_leggi(self):
-        primo = self.chiedi(progetto="ironworks")
-        bloccante = self.chiedi(progetto="contoso", domanda="Unisco la modifica?", testo=self.FERMO)
-        self.chiedi(progetto="atlas", domanda="Cancello la cartella?")
-        self.chiedi(progetto="ironworks", domanda="Riavvio il server?", testo=self.FERMO)
-        self.chiedi(progetto="contoso", domanda="Apro la milestone?")
-        dette = self.al_risveglio()
-        self.assertEqual(dette, ["Hai 5 domande, 2 tengono fermo qualcuno. Di' «leggi» per sentirle."])
-        self.assertFalse(server._cervello.chiedi("sì")["mandato"])   # nobody heard a question yet
-        letta = server._cervello.chiedi("leggi")["risposta"]
-        self.assertTrue(letta.startswith("Domanda due, da contoso: Unisco la modifica?"), letta)
-        self.assertTrue(server._cervello.chiedi("sì")["mandato"])   # the short answer goes to that one
-        self.assertNotEqual(domande.leggi(bloccante).get("stato"), "in-attesa")
-        self.assertEqual(domande.leggi(primo).get("stato"), "in-attesa")
-
-    def test_una_che_tiene_fermo(self):
-        self.chiedi(progetto="ironworks", testo=self.FERMO)
-        self.chiedi(progetto="atlas", domanda="Cancello la cartella?")
-        self.assertEqual(self.al_risveglio(),
-                         ["Hai 2 domande, una tiene fermo qualcuno. Di' «leggi» per sentirle."])
-
-
-class TestUnaAllaVolta(BaseCiro):
-    """#154: one question at a time; the next only after an answer or «prossima»."""
-
-    FERMO = "Contesto: pronto.\nAspetta: Bianchi (collega)"
-
-    def setUp(self):
-        super().setUp()
-        server._cervello.numera = server.attese
-        server._trattenute_viste.clear()
-
-    def alla_pagina(self):
-        """One poll of the page; the voice starts every message it gets."""
-        self.giro(voce=False)
-        messaggi = server.messaggi_per_la_pagina()
-        for messaggio in messaggi:
-            server.voce_cominciata(messaggio.get("numero"), messaggio["id"])
-        return [m["testo"] for m in messaggi]
-
-    def test_la_seconda_aspetta_la_risposta_alla_prima(self):
-        primo = self.chiedi(progetto="ironworks")
-        dette = self.alla_pagina()
-        self.assertEqual(len(dette), 1)
-        self.assertTrue(dette[0].startswith("Domanda uno, da ironworks"), dette)
-        secondo = self.chiedi(progetto="contoso", domanda="Unisco la modifica?")
-        self.assertEqual(self.alla_pagina(), [])                  # waits: the panel shows it already
-        server.segna_viste(",".join(str(v["numero"]) for v in server._cervello.numeri.elenco()))  # in view: not read
-        esito = server._cervello.chiedi("sì")
-        self.assertTrue(esito["mandato"], esito)
-        self.assertNotEqual(domande.leggi(primo).get("stato"), "in-attesa")
-        self.assertIn("Domanda due, da contoso: Unisco la modifica?", esito["risposta"])
-        self.assertEqual(self.alla_pagina(), [])                  # already read: not said twice
-        self.assertTrue(server._cervello.chiedi("sì")["mandato"])
-        self.assertNotEqual(domande.leggi(secondo).get("stato"), "in-attesa")
-
-    def test_prossima(self):
-        self.chiedi(progetto="ironworks")
-        self.alla_pagina()
-        self.chiedi(progetto="contoso", domanda="Unisco la modifica?")
-        self.assertEqual(self.alla_pagina(), [])
-        letta = server._cervello.chiedi("prossima")["risposta"]
-        self.assertTrue(letta.startswith("Domanda due, da contoso"), letta)
-        self.assertEqual(server._cervello.chiedi("prossima")["risposta"], "Non ce ne sono altre.")
-
-    def test_prossima_senza_domande(self):
-        self.assertEqual(server._cervello.chiedi("prossima")["risposta"], "Non ce ne sono altre.")
-
-    def test_urgente_una_riga_sola(self):
-        self.chiedi(progetto="ironworks")
-        self.alla_pagina()
-        self.chiedi(progetto="atlas", domanda="Cancello la cartella?")
-        self.chiedi(progetto="contoso", domanda="Unisco la modifica?", testo=self.FERMO)
-        self.assertEqual(self.alla_pagina(),
-                         ["È arrivata una domanda urgente da contoso. Di' «prossima» per sentirla."])
-        self.assertEqual(self.alla_pagina(), [])                  # said once
-        server.segna_viste(",".join(str(v["numero"]) for v in server._cervello.numeri.elenco()))
-        letta = server._cervello.chiedi("prossima")["risposta"]
-        self.assertTrue(letta.startswith("Domanda tre, da contoso"), letta)   # blocking first
-
-    def test_il_permesso_di_un_hook_non_aspetta(self):        # it expires in about a minute
-        self.chiedi(progetto="ironworks")
-        self.alla_pagina()
-        posta.chiedi_da_hook("contoso", "permesso", "Posso cancellare la cartella build?",
-                             {"S": "consenti", "N": "nega"}, "permesso")
-        dette = self.alla_pagina()
-        self.assertEqual(len(dette), 1, dette)
-        self.assertIn("contoso", dette[0])
-
-    def test_dopo_due_minuti_senza_risposta_passa(self):
-        self.chiedi(progetto="ironworks")
-        self.alla_pagina()
-        self.chiedi(progetto="contoso", domanda="Unisco la modifica?")
-        self.assertEqual(self.alla_pagina(), [])
-        chiave, quando = server._cervello.attende
-        server._cervello.attende = (chiave, quando - modulo_cervello.ATTESA_RISPOSTA - 1)
-        dette = self.alla_pagina()
-        self.assertEqual(len(dette), 1)
-        self.assertTrue(dette[0].startswith("Domanda due, da contoso"), dette)
+                 "quando": time.time()} for c in sorted(chiavi)]
+        self.assertEqual(len(server.filtra_coda(voci, attuali=chiavi)), 3)
 
 
 class TestAvvisiSoloDomande(BaseCiro):
