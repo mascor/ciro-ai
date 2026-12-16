@@ -41,3 +41,34 @@ class TestScegliMicrofono(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class TestSogliaInterruzione(unittest.TestCase):
+    """Issue #161: how loud you must speak to stop Ciro while he talks."""
+
+    def soglia(self, ascolto, eco, livello_voce):
+        programma = ("const { sogliaInterruzione } = require(process.argv[1]);"
+                     "console.log(JSON.stringify(sogliaInterruzione(...JSON.parse(process.argv[2]))));")
+        uscita = subprocess.run(["node", "-e", programma, str(MODULO), json.dumps([ascolto, eco, livello_voce])],
+                                capture_output=True, text=True, timeout=30, check=True)
+        return json.loads(uscita.stdout)
+
+    def test_stanza_silenziosa_basta_la_voce_normale(self):
+        # log of 16/12: echo 0.002, the user's voice reached 0.018 and did not stop Ciro (floor 0.03)
+        soglia = self.soglia(0.011, 0.002, 0.2)
+        self.assertAlmostEqual(soglia, 0.0165, places=4)
+        self.assertLess(soglia, 0.018)
+
+    def test_senza_calibrazione_vale_la_soglia_predefinita(self):
+        self.assertAlmostEqual(self.soglia(None, 0, 0), 0.0165, places=4)
+
+    def test_stanza_rumorosa_la_soglia_sale(self):
+        # background noise 0.01 raises the listening threshold to 0.03
+        self.assertAlmostEqual(self.soglia(0.03, 0.002, 0.2), 0.045, places=4)
+
+    def test_eco_forte_la_soglia_sale(self):
+        # speakers loud and close: Ciro's own voice comes back at 0.3 x 0.25 = 0.075
+        soglia = self.soglia(0.011, 0.3, 0.25)
+        self.assertAlmostEqual(soglia, 0.135, places=4)
+        self.assertGreater(soglia, 0.3 * 0.25)
