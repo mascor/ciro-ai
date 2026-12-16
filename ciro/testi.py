@@ -142,9 +142,6 @@ EN = {
     "Hai %d domande.": "You have %d questions.",
     "Di' «leggi» per sentirle.": "Say \"read\" to hear them.",
     "Non ci sono domande per te.": "There are no questions for you.",
-    "Non ce ne sono altre.": "There are no others.",
-    "È arrivata una domanda urgente da %s. Di' «prossima» per sentirla.":
-        "An urgent question arrived from %s. Say \"next\" to hear it.",
     "Non riesco a consegnare la risposta a %s.": "I can't deliver the answer to %s.",
     "Ho risposto %s a %s, per la tua regola: %s.": "I answered %s to %s, following your rule: %s.",
     "Riepilogo: %s.": "Summary: %s.",
