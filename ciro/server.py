@@ -1599,10 +1599,9 @@ def sorveglia_attese():
 
 # --------------------------------------------- coda al risveglio
 # Mentre Ciro dorme gli avvisi si accumulano: quando la pagina li prende, Ciro
-# dice solo quelli ancora aperti; se le domande sono piu' di una, una frase sola con quante sono e
-# quante tengono fermo qualcuno, poi aspetta «leggi» (#153).
+# dice solo quelli ancora aperti, e se le domande sono piu' di 3 una frase sola.
 ETA_MASSIMA_CODA = 15 * 60
-DOMANDE_DA_LEGGERE = 1
+DOMANDE_DA_LEGGERE = 3
 
 
 def filtra_coda(voci, attuali=None, adesso=None):
@@ -1640,31 +1639,16 @@ def filtra_coda(voci, attuali=None, adesso=None):
             tenute.append(voce)
     da_decidere = [v for v in tenute if v.get("tipo") == "domanda" or v.get("da") == "avvisi"]
     if len(da_decidere) > DOMANDE_DA_LEGGERE:
-        # l'elenco orario arrivato mentre dormiva entra nella stessa frase
-        da_decidere += [v for v in tenute if v.get("da") == "raggruppate" and v not in da_decidere]
-        chiavi = list(dict.fromkeys(c for v in da_decidere for c in v.get("_chiavi") or ()))
-        frase = frase_riassunto(chiavi)
+        progetti = [v.get("progetto") or t("una sessione") for v in da_decidere]
+        frase = (t("Ci sono %d domande per te: da %s. Le trovi a sinistra; dimmi da quale parto.")
+                 % (len(da_decidere), _elenco(progetti)))
+        chiavi = [c for v in da_decidere for c in v.get("_chiavi") or ()]
         tenute = [v for v in tenute if v not in da_decidere] + [
             {"testo": frase, "da": "riassunto", "numero": NESSUNA_DOMANDA, "quando": adesso, "_chiavi": chiavi,
              "_originali": [o for v in da_decidere for o in v.get("_originali") or [v]],
              "_al_via": lambda: _elenco_detto(chiavi, frase)}]
         registra("coda-riassunta", testo=frase)
     return tenute
-
-
-def frase_riassunto(chiavi):
-    """«Hai 5 domande, 2 tengono fermo qualcuno. Di' «leggi» per sentirle.» (#153)"""
-    try:
-        fermi = sum(1 for v in attese() if v.get("fermo") and v.get("chiave") in chiavi)
-    except Exception:  # noqa: BLE001
-        fermi = 0
-    if fermi == 1:
-        quanti = t("Hai %d domande, una tiene fermo qualcuno.") % len(chiavi)
-    elif fermi:
-        quanti = t("Hai %d domande, %d tengono fermo qualcuno.") % (len(chiavi), fermi)
-    else:
-        quanti = t("Hai %d domande.") % len(chiavi)
-    return quanti + " " + t("Di' «leggi» per sentirle.")
 
 
 # ------------------------------------------------- domande strutturate
