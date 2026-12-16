@@ -1487,24 +1487,70 @@ def rimetti(identificativi):
         _rimetti_in_coda([c["messaggio"] for c in tornati if c])
 
 
-def voce_cominciata(numero, identificativo=None):
+_cominciate = []   # (arrivata, numero, id) da /api/sentita, non ancora applicate (#158)
+_cominciate_lock = threading.Lock()
+
+
+def registra_cominciata(numero, identificativo=None, arrivata=None):
+    """Annota l'ora d'arrivo di /api/sentita prima di aspettare il cervello (#158)."""
+    with _cominciate_lock:
+        _cominciate.append((time.time() if arrivata is None else arrivata, numero, identificativo))
+
+
+def applica_cominciate(fino_a=None):
+    """Applica in ordine d'arrivo le voci cominciate arrivate entro fino_a (tutte se None).
+    Chi chiama tiene _cervello_lock e _annunci_lock (#158): una risposta arrivata dopo l'inizio
+    di una domanda la trova gia' segnata come sentita, anche se ha preso il cervello per prima."""
+    with _cominciate_lock:
+        pronte = sorted((c for c in _cominciate if fino_a is None or c[0] <= fino_a), key=lambda c: c[0])
+        _cominciate[:] = [c for c in _cominciate if not (fino_a is None or c[0] <= fino_a)]
+    for arrivata, numero, identificativo in pronte:
+        _applica_cominciata(numero, identificativo, arrivata)
+
+
+def voce_cominciata(numero, identificativo=None, arrivata=None):
     """La pagina ha cominciato a dire questo messaggio: da adesso vale come detto.
     Tutto in un passo (#139): giro_gruppo non vede la domanda ne' in volo ne' annunciata, e il
     cervello non cambia stato mentre pensa a una risposta. Ordine dei lucchetti: cervello,
-    annunci, coda (come /api/cervello)."""
+    annunci, coda (come /api/cervello). L'ora che conta e' quella d'arrivo (#158)."""
+    registra_cominciata(numero, identificativo, arrivata)
     with _cervello_lock, _annunci_lock:
-        with _coda_lock:
-            consegnato = _consegnati.pop(str(identificativo), None) if identificativo else None
-        if consegnato and consegnato["messaggio"].get("_al_via"):
-            consegnato["messaggio"]["_al_via"]()
-        if not isinstance(numero, int) or isinstance(numero, bool):
-            return
-        if numero == NESSUNA_DOMANDA:
-            _cervello.dimentica_sentite()
-        elif numero == RIATTIVO:
-            _cervello.riattiva_detta()
-        else:   # con l'ora di consegna: partito prima di «3 spiega» non cambia la risposta (#139)
-            _cervello.segna_sentita(numero, consegnato["quando"] if consegnato else None)
+        applica_cominciate()
+
+
+def _applica_cominciata(numero, identificativo, arrivata):
+    """Una voce cominciata: la toglie dalle consegnate e segna la domanda come sentita."""
+    with _coda_lock:
+        consegnato = _consegnati.pop(str(identificativo), None) if identificativo else None
+    if consegnato and consegnato["messaggio"].get("_al_via"):
+        consegnato["messaggio"]["_al_via"]()
+    if not isinstance(numero, int) or isinstance(numero, bool):
+        return
+    if numero == NESSUNA_DOMANDA:
+        _cervello.dimentica_sentite()
+    elif numero == RIATTIVO:
+        _cervello.riattiva_detta()
+    else:   # con l'ora di consegna: partito prima di «3 spiega» non cambia la risposta (#139)
+        _cervello.segna_sentita(numero, consegnato["quando"] if consegnato else None, arrivata)
+
+
+def risposta_cervello(testo, dato, arrivato):
+    """Una frase detta a Ciro. arrivato: quando la richiesta e' arrivata, prima di aspettare il
+    cervello (#158). Prima si applicano le voci cominciate arrivate prima di lei, poi l'inizio
+    della frase si conta da arrivato, non da quando il cervello si libera."""
+    with _cervello_lock:
+        with _annunci_lock:
+            applica_cominciate(arrivato)
+        _cervello.ultimo_livello = dato.get("livello")
+        _cervello.ultime_pause = dato.get("pause")
+        parlato = dato.get("parlato")   # secondi da quando hai cominciato a parlare (#136)
+        if isinstance(parlato, (int, float)) and not isinstance(parlato, bool):
+            _cervello.inizio_frase = arrivato - min(max(float(parlato), 0.0), 60.0)
+        esito = _cervello.chiedi(testo)
+        if _cervello.da_imparare:   # una correzione: l'audio capito male va nel banco
+            impara_audio(_cervello.da_imparare)
+            _cervello.da_imparare = None
+    return esito
 
 
 def frase_gruppo(chiavi, voci):
@@ -2674,8 +2720,9 @@ class Gestore(BaseHTTPRequestHandler):
                          dettaglio=str(dato.get("dettaglio") or "")[:500])
                 self._invia(200, json.dumps({"ok": True}))
             elif percorso == "/api/sentita":   # la voce comincia a dire questo messaggio
+                arrivata = time.time()   # prima di aspettare il cervello (#158)
                 dato = json.loads(corpo or b"{}")
-                voce_cominciata(dato.get("numero"), dato.get("id"))
+                voce_cominciata(dato.get("numero"), dato.get("id"), arrivata)
                 self._invia(200, json.dumps({"ok": True}))
             elif percorso == "/api/rimetti":   # avvisi non cominciati: si diranno dopo (#132)
                 rimetti(json.loads(corpo or b"{}").get("id"))
@@ -2749,6 +2796,7 @@ class Gestore(BaseHTTPRequestHandler):
                 _in_coda({"testo": frase, "da": "domande"})
                 self._invia(200, json.dumps({"ok": True, "servizio": servizio}))
             elif percorso == "/api/cervello":
+                arrivato = time.time()   # prima di aspettare il cervello (#158)
                 dato = json.loads(corpo or b"{}")
                 testo = (dato.get("testo") or "").strip()
                 if not testo:
@@ -2758,16 +2806,7 @@ class Gestore(BaseHTTPRequestHandler):
                     registra("stop-dopo-interruzione", testo=testo)
                     self._invia(200, json.dumps({"risposta": ""}))
                     return
-                with _cervello_lock:
-                    _cervello.ultimo_livello = dato.get("livello")
-                    _cervello.ultime_pause = dato.get("pause")
-                    parlato = dato.get("parlato")   # secondi da quando hai cominciato a parlare (#136)
-                    if isinstance(parlato, (int, float)) and not isinstance(parlato, bool):
-                        _cervello.inizio_frase = time.time() - min(max(float(parlato), 0.0), 60.0)
-                    esito = _cervello.chiedi(testo)
-                    if _cervello.da_imparare:   # una correzione: l'audio capito male va nel banco
-                        impara_audio(_cervello.da_imparare)
-                        _cervello.da_imparare = None
+                esito = risposta_cervello(testo, dato, arrivato)
                 self._invia(200, json.dumps(esito, ensure_ascii=False))
             else:
                 self._errore(404, "non trovato")

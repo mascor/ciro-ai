@@ -211,7 +211,7 @@ class TestConsegna(TestRaggruppati):
 
     def test_sentita_non_cambia_il_cervello_mentre_pensa(self):    # issue 139
         risultati = []
-        self.c.segna_sentita = lambda numero, consegnato_alle=None: self.liberi(risultati)
+        self.c.segna_sentita = lambda numero, consegnato_alle=None, sentita_alle=None: self.liberi(risultati)
         try:
             server.voce_cominciata(3)
         finally:

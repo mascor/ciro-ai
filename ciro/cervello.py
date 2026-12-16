@@ -1127,10 +1127,12 @@ class Cervello:
         return [v for v in self.numeri.elenco()
                 if not str(v.get("chiave", "")).startswith(("chat|", "calendario|"))]
 
-    def segna_sentita(self, numero, consegnato_alle=None):
+    def segna_sentita(self, numero, consegnato_alle=None, sentita_alle=None):
         """La voce ha cominciato a leggere questa domanda (lo dice la pagina). Un avviso solo messo
         in coda non conta: l'utente puo' non averlo ancora sentito (#121).
-        consegnato_alle: quando il server l'ha dato alla pagina."""
+        consegnato_alle: quando il server l'ha dato alla pagina. sentita_alle: quando la pagina
+        l'ha detto al server, prima di aspettare il cervello (#158)."""
+        quando = time.time() if sentita_alle is None else sentita_alle
         voce = self.numeri.cerca(numero)
         if voce and not str(voce["chiave"]).startswith(("chat|", "calendario|")):
             silenzio = self.silenzio() or {}
@@ -1142,10 +1144,10 @@ class Cervello:
                 return
             numero_atteso = self.lettera_sospesa or self.conferma_lettera
             if self._dimentica_conferme():
-                self.interrotta = time.time()
-                self.scelta_interrotta = time.time() if numero_atteso else 0
+                self.interrotta = quando
+                self.scelta_interrotta = quando if numero_atteso else 0
             self.numeri.segna_detta(voce["chiave"])
-            self.sentite = [s for s in self.sentite if s[0] != voce["chiave"]][-4:] + [(voce["chiave"], time.time())]
+            self.sentite = [s for s in self.sentite if s[0] != voce["chiave"]][-4:] + [(voce["chiave"], quando)]
 
     def _dimentica_conferme(self):
         """Si e' cambiato argomento: un «sì» non vale piu' per quello che Ciro aspettava prima (#129).
