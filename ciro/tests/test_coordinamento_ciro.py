@@ -837,6 +837,7 @@ class TestUnaAllaVolta(BaseCiro):
         self.assertTrue(dette[0].startswith("Domanda uno, da ironworks"), dette)
         secondo = self.chiedi(progetto="contoso", domanda="Unisco la modifica?")
         self.assertEqual(self.alla_pagina(), [])                  # waits: the panel shows it already
+        server.segna_viste(",".join(str(v["numero"]) for v in server._cervello.numeri.elenco()))  # in view: not read
         esito = server._cervello.chiedi("sì")
         self.assertTrue(esito["mandato"], esito)
         self.assertNotEqual(domande.leggi(primo).get("stato"), "in-attesa")
@@ -865,6 +866,7 @@ class TestUnaAllaVolta(BaseCiro):
         self.assertEqual(self.alla_pagina(),
                          ["È arrivata una domanda urgente da contoso. Di' «prossima» per sentirla."])
         self.assertEqual(self.alla_pagina(), [])                  # said once
+        server.segna_viste(",".join(str(v["numero"]) for v in server._cervello.numeri.elenco()))
         letta = server._cervello.chiedi("prossima")["risposta"]
         self.assertTrue(letta.startswith("Domanda tre, da contoso"), letta)   # blocking first
 

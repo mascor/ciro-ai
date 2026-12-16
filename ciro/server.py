@@ -1667,7 +1667,7 @@ def filtra_coda(voci, attuali=None, adesso=None):
             continue
         chiavi_voce = voce.get("_chiavi") or ()
         if chiavi_voce and _e_domanda(voce) and all(
-                _cervello.richiamate.get(c, 0) >= float(voce.get("quando") or adesso) for c in chiavi_voce):
+                _cervello.lette.get(c, 0) >= float(voce.get("quando") or adesso) for c in chiavi_voce):
             continue   # letta nel frattempo con «leggi» o «prossima» (#154)
         if voce.get("domanda_id") and voce.get("tipo") == "domanda":
             try:

@@ -604,6 +604,7 @@ PROSSIMA = {"prossima", "la prossima", "prossima domanda", "la prossima domanda"
             "next", "next one", "next question", "the next one"}
 # una domanda letta aspetta la risposta al massimo per questo tempo: poi le altre possono passare (#154)
 ATTESA_RISPOSTA = 120
+MEMORIA_LETTE = 24 * 3600
 
 # ringraziamenti e saluti senza richiesta: niente modello, niente risposta
 CHIACCHIERA = {"grazie", "grazie mille", "grazie ciro", "ok grazie", "perfetto grazie",
@@ -767,7 +768,7 @@ class Cervello:
         self.ultimo_detto = None
         self.sentite = []          # [(chiave, quando)]: domande lette davvero dalla voce, in ordine (#121)
         self.attende = None        # (chiave, quando): domanda letta che aspetta la risposta; le altre aspettano (#154)
-        self.richiamate = {}       # chiave -> quando: lette su richiesta («leggi», «prossima», «domanda tre»)
+        self.lette = {}            # chiave -> quando: domande lette davvero a voce (il pannello non conta, #154)
         self.risposte_libere = {}  # chiave -> quando: risposte gia' mandate a domande del terminale
         self.numera = None         # il server collega chi da' il numero alle domande appena arrivate (#128)
         self.materiale = None      # il server collega chiave -> messaggio intero di chi fa la domanda (#116)
@@ -1166,6 +1167,11 @@ class Cervello:
             self.numeri.segna_detta(voce["chiave"])
             self.sentite = [s for s in self.sentite if s[0] != voce["chiave"]][-4:] + [(voce["chiave"], time.time())]
             self.attende = (voce["chiave"], time.time())
+            self._letta(voce["chiave"])
+
+    def _letta(self, chiave):
+        self.lette = {k: q for k, q in self.lette.items() if time.time() - q < MEMORIA_LETTE}
+        self.lette[chiave] = time.time()
 
     def _dimentica_conferme(self):
         """Si e' cambiato argomento: un «sì» non vale piu' per quello che Ciro aspettava prima (#129).
@@ -1203,8 +1209,7 @@ class Cervello:
         self.numeri.segna_detta(voce["chiave"])
         self.sentite = [(voce["chiave"], time.time())]
         self.attende = (voce["chiave"], time.time())
-        self.richiamate = {k: q for k, q in self.richiamate.items() if time.time() - q < 3600}
-        self.richiamate[voce["chiave"]] = time.time()
+        self._letta(voce["chiave"])
         self.spiegata = None
         self._dimentica_conferme()
         self.interrotta = self.scelta_interrotta = 0
@@ -1425,7 +1430,7 @@ class Cervello:
         """La prossima domanda da leggere: mai letta prima, chi tiene fermo qualcuno per prima (#154).
         Con anche_dette, se le ha gia' lette tutte, la prima aperta (per «leggi»)."""
         aperte = self._domande_numerate()
-        nuove = [v for v in aperte if not v.get("detta")]
+        nuove = [v for v in aperte if v["chiave"] not in self.lette]
         scelta = nuove or (aperte if anche_dette else [])
         if not scelta:
             return None
