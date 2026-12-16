@@ -683,6 +683,11 @@ async function apriMicrofono(scelto) {
   if (fase !== "parlo" && fase !== "penso") impostaFase("ascolto");
 }
 
+// la soglia per sentirti quando Ciro tace: calibrata, alzata dal rumore di fondo
+function sogliaAscolto() {
+  return Math.max(sogliaCalibrata || 0.011, rumore * 3, rumoreAppreso * 3);
+}
+
 function esaminaMicrofono(dati) {
   let somma = 0;
   for (let i = 0; i < dati.length; i++) somma += dati[i] * dati[i];
@@ -701,14 +706,14 @@ function esaminaMicrofono(dati) {
       if (livelloVoce > 0.05) eco = Math.max(eco, rms / livelloVoce);
       return;
     }
-    const sogliaInterruzione = Math.max(0.03, rumore * 8, eco * livelloVoce * 1.8);
+    const limite = sogliaInterruzione(sogliaAscolto(), eco, livelloVoce); // #161, microfono.js
     // diagnosi: quanto forte arriva il microfono mentre Ciro parla
     if (rms > misuraSospeso.massimo) {
       misuraSospeso.massimo = rms;
-      misuraSospeso.soglia = sogliaInterruzione;
+      misuraSospeso.soglia = limite;
     }
-    misuraSospeso.sopra = Math.max(misuraSospeso.sopra, rms > sogliaInterruzione ? fotogrammiSopra + 1 : 0);
-    fotogrammiSopra = rms > sogliaInterruzione ? fotogrammiSopra + 1 : 0;
+    misuraSospeso.sopra = Math.max(misuraSospeso.sopra, rms > limite ? fotogrammiSopra + 1 : 0);
+    fotogrammiSopra = rms > limite ? fotogrammiSopra + 1 : 0;
     if (fotogrammiSopra >= 3) interrompiCiro(adesso); // circa 0,4 s di voce tua
     return;
   }
@@ -723,7 +728,7 @@ function esaminaMicrofono(dati) {
     misurando.push(rms);
     return;
   }
-  const soglia = Math.max(sogliaCalibrata || 0.011, rumore * 3, rumoreAppreso * 3);
+  const soglia = sogliaAscolto();
 
   if (!parlando && rms < soglia) {
     rumore = rumore * 0.98 + rms * 0.02; // impara il rumore di fondo

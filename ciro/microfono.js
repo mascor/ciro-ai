@@ -15,4 +15,12 @@ function scegliMicrofono(ingressi) {
   return delMac || veri[0] || null;
 }
 
-if (typeof module !== "undefined") module.exports = { scegliMicrofono };
+// Quanto forte devi parlare per interrompere Ciro mentre parla (#161): poco sopra la soglia con
+// cui ti ascolta quando tace, perche' Chrome toglie gia' quasi tutta la sua voce dal microfono
+// (eco misurata 0,000-0,003). Sale se la sua voce rientra forte dalle casse.
+// sogliaAscolto: la soglia di quando tace (calibrata o 0,011, gia' alzata dal rumore di fondo).
+function sogliaInterruzione(sogliaAscolto, eco, livelloVoce) {
+  return Math.max((sogliaAscolto || 0.011) * 1.5, (eco || 0) * (livelloVoce || 0) * 1.8);
+}
+
+if (typeof module !== "undefined") module.exports = { scegliMicrofono, sogliaInterruzione };
