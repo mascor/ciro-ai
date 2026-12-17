@@ -98,6 +98,21 @@ def _linux():
     return sys.platform.startswith("linux")
 
 
+def spegni_schermi():
+    """Turns the displays off now (#164); mouse or keyboard wake them up.
+    True if the system command ran. macOS: pmset; Linux with X11: xset; Windows: not yet."""
+    if sys.platform == "darwin":
+        comando = ["pmset", "displaysleepnow"]
+    elif _linux() and shutil.which("xset"):
+        comando = ["xset", "dpms", "force", "off"]
+    else:
+        return False
+    try:
+        return subprocess.run(comando, capture_output=True, timeout=10).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def _tra_virgolette(testo):
     return '"%s"' % str(testo).replace("\\", "\\\\").replace('"', '\\"')
 
