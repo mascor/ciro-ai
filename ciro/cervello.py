@@ -734,9 +734,13 @@ NON_CHIARO_RE = re.compile(r"^(?:non (?:ho capito|capisco|mi e chiar[ao]|e chiar
 PAROLE_SPIEGA = {"la", "il", "lo", "mi", "me", "domanda", "numero", "per", "favore", "meglio", "ciro", "ehi", "a",
                  "the", "question", "number", "please", "to", "hey", "it"}
 # «spegni i monitor», «spegni lo schermo del mac mini», «turn off the screens» (#164): subito, senza modello
-SCHERMI_RE = re.compile(r"^(?:ciro )?(?:spegni|spengi|spegnimi|turn off|switch off)"
+# il nome davanti puo' essere sentito male («Hero, spegni i monitor»): fino a due parole qualsiasi, poi
+# il comando; una frase lunga che lo racconta («gli ho chiesto di spegnere i monitor…») non spegne (#164)
+SCHERMI_RE = re.compile(r"^(?:[\w']+ ){0,2}?(?:(?:per favore|puoi|potresti|mi|please|can you) )*"
+                        r"(?:spegni|spengi|spegnimi|spegnere|turn off|switch off)"
                         r"(?: (?:i|il|gli|lo|tutti i|tutti gli|the|my|all the))? "
                         r"(?:monitor|schermi|schermo|display|screens?|monitors?)\b")
+SCHERMI_PAROLE = 10   # oltre, e' un racconto e non un comando
 RIATTIVA_RE = re.compile(r"^(?:ciro )?(?:riattiva|riaccendi|riprendi|resume|reactivate)(?: (?:gli|the))? "
                          r"(?:avvisi|notifiche|alerts|notifications)$")
 SEGRETO_RE = re.compile(r"\b(?:sk|pk|ghp|gho|ghs|github_pat|xox[abp]|AKIA|AIza)[-_A-Za-z0-9]{12,}|"
@@ -1366,7 +1370,7 @@ class Cervello:
 
     def _comando_schermi(self, testo):
         detto = re.sub(r"\s+", " ", re.sub(r"[^\w'àèéìòù]+", " ", (testo or "").lower())).strip()
-        if not SCHERMI_RE.match(detto):
+        if not SCHERMI_RE.match(detto) or len(detto.split()) > SCHERMI_PAROLE:
             return None
         fatto = piattaforma.spegni_schermi()
         registra({"ora": time.strftime("%Y-%m-%d %H:%M:%S"), "tipo": "schermi-spenti", "riuscito": fatto})

@@ -22,7 +22,9 @@ class TestComandoSchermi(BaseCiro):
 
     def test_frasi_riconosciute(self):
         for frase in ("Spegni i monitor del Mac Mini.", "spegni lo schermo", "Ciro, spegni gli schermi",
-                      "spegni il display", "spegni tutti i monitor"):
+                      "spegni il display", "spegni tutti i monitor",
+                      "Hero, spegni i monitor.", "Ehi Siro, spegni gli schermi del Mac mini",   # name misheard
+                      "puoi spegnere i monitor?", "Ciro, per favore spegni i monitor"):
             esito, spegni = self.chiedi(frase)
             self.assertEqual(esito["risposta"], "Spengo gli schermi.", frase)
             spegni.assert_called_once_with()
@@ -41,7 +43,9 @@ class TestComandoSchermi(BaseCiro):
         spegni.assert_called_once_with()
 
     def test_altre_frasi_non_spengono(self):
-        for frase in ("accendi i monitor", "il monitor è spento?", "spegni la luce"):
+        for frase in ("accendi i monitor", "il monitor è spento?", "spegni la luce",
+                      "gli ho chiesto di spegnere i monitor e non l'ha fatto",
+                      "Leggi quello che ha fatto, gli ho chiesto di spegnere i monitor del Mac Mini"):
             self.assertIsNone(server._cervello._comando_schermi(frase), frase)
 
 
