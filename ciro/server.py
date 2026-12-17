@@ -1043,12 +1043,12 @@ def attese(sessioni=None):
     numera(elenco)
     for voce in elenco:
         voce["chiave"] = chiave_numero(voce)   # per la × del pannello
-    _senza_voce.clear()   # righe solo per il pannello: «leggi»/«prossima» non le dicono (#154)
-    _senza_voce.update(v["chiave"] for v in elenco if v.get("a_voce") is False)
+    global _senza_voce   # righe solo per il pannello: «leggi»/«prossima» non le dicono (#154)
+    _senza_voce = frozenset(v["chiave"] for v in elenco if v.get("a_voce") is False)   # un passo solo
     return elenco[:40]   # il pannello scorre (19/11/2026): prima 10, e i messaggi di Chat sparivano
 
 
-_senza_voce = set()   # chiavi delle righe che non si dicono a voce, dall'ultimo attese()
+_senza_voce = frozenset()   # chiavi delle righe che non si dicono a voce, dall'ultimo attese()
 
 
 def fermo_scheda(scheda):
@@ -1561,6 +1561,9 @@ def trattieni_mentre_aspetta(presi):
     if not _cervello.attende_risposta():
         with _coda_lock:   # risposto, o «prossima», o passati 2 minuti: tornano davanti
             tornano, _trattenute[:] = list(_trattenute), []
+        if tornano and _cervello.silenzio():   # «3 spiega»: aspettano in coda come gli altri avvisi
+            _rimetti_in_coda(tornano)
+            return presi
         return tornano + presi
     trattenute = [m for m in presi if _trattenibile(m)]
     if not trattenute:

@@ -12,6 +12,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 QUI = Path(__file__).resolve().parent.parent
@@ -1002,6 +1003,56 @@ class TestRevisioneM14(BaseCiro):
             self.assertEqual(server._coda, [])
             self.assertGreaterEqual(len(server._trattenute), 12)
         self.assertIn(server._trattenute[0]["_chiavi"][0], server.in_volo())   # the hourly list sees them
+
+    # second review, on the M17 PR
+    def tre_domande(self):
+        primo = self.chiedi(progetto="ironworks")
+        self.alla_pagina()                                         # read: it waits for the answer
+        self.chiedi(progetto="contoso", domanda="Unisco la modifica?")
+        self.chiedi(progetto="atlas", domanda="Cancello la cartella?")
+        self.assertEqual(self.alla_pagina(), [])                  # held
+        return primo
+
+    def test_annulla_non_salta_la_domanda_appena_letta(self):
+        self.tre_domande()
+        self.assertIn("contoso", server._cervello.chiedi("A")["risposta"])   # the next one is read
+        corretto = server._cervello.chiedi("annulla")
+        self.assertEqual(corretto["risposta"], "Correzione mandata a ironworks.")   # not «Domanda tre»
+        esito = server._cervello.chiedi("sì")                     # for contoso, then the third is read
+        self.assertTrue(esito["mandato"], esito)
+        self.assertIn("Domanda tre, da atlas", esito["risposta"])
+
+    def test_una_pagina_che_chiede_mentre_sceglie_la_prossima_non_libera_le_trattenute(self):
+        self.tre_domande()
+        viste = []
+        with mock.patch.object(server._cervello, "_fermi",
+                               side_effect=lambda: viste.extend(server.messaggi_per_la_pagina()) or set()):
+            server._cervello.chiedi("A")
+        self.assertEqual(viste, [])
+
+    def test_leggi_di_nuovo_la_ripete(self):
+        self.chiedi(progetto="ironworks")
+        self.numerate()
+        self.assertIn("Domanda uno", server._cervello.chiedi("leggi")["risposta"])
+        self.assertIn("Domanda uno", server._cervello.chiedi("leggi")["risposta"])
+
+    def test_letta_si_dice_anche_in_silenzio(self):
+        self.chiedi(progetto="ironworks")
+        self.numerate()
+        self.assertTrue(server._cervello.chiedi("leggi")["letta"]["passa"])
+
+    def test_in_silenzio_le_trattenute_restano_in_coda(self):
+        self.tre_domande()
+        server._cervello.attende = None                            # 2 minutes passed
+        with mock.patch.object(server._cervello, "silenzio", return_value={"chiesto": 1}):
+            self.assertEqual(server.messaggi_per_la_pagina(), [])
+        with server._coda_lock:
+            self.assertEqual(server._trattenute, [])
+            self.assertGreaterEqual(len(server._coda), 2)
+
+    def test_righe_senza_voce_cambiano_in_un_passo(self):
+        server.attese()
+        self.assertIsInstance(server._senza_voce, frozenset)
 
 
 class TestAvvisiSoloDomande(BaseCiro):

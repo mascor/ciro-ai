@@ -833,6 +833,7 @@ class Cervello:
         self.lette = {}            # chiave -> quando: domande lette davvero a voce (il pannello non conta, #154)
         self.proposte = {}         # chiave -> quando: date alla voce con «leggi»/«prossima», non ancora cominciate
         self.mandato_prima = None  # la risposta appena mandata, se dopo Ciro ha letto la prossima (#159)
+        self.letta_dopo = None     # ultimo_detto messo dalla lettura automatica: mandato_prima vale finche' resta lui
         self.in_volo = None        # il server: chiavi gia' in coda o alla pagina, da non rileggere (#154)
         self.non_leggibili = None  # il server: chiavi in pausa o non da dire a voce (#154)
         self.risposte_libere = {}  # chiave -> quando: risposte gia' mandate a domande del terminale
@@ -975,7 +976,7 @@ class Cervello:
             return None
         adesso = time.time()
         ultimo = self.ultimo_detto or {}
-        if ultimo.get("tipo") in ("richiamata", "avviso") and self.mandato_prima:
+        if self.mandato_prima and self.ultimo_detto is self.letta_dopo:
             ultimo = self.mandato_prima   # Ciro ha letto la prossima: si corregge quella appena mandata (#159)
         libera = self.libera_recente
         if (libera and ultimo.get("tipo") == "mandato" and ultimo.get("id") == libera["progetto"]
@@ -1512,16 +1513,16 @@ class Cervello:
         Con anche_dette, se le ha gia' lette tutte, la prima aperta (per «leggi»)."""
         adesso = time.time()
         self.proposte = {k: q for k, q in self.proposte.items() if adesso - q < PROPOSTA_SECONDI}
-        escluse = set(self.proposte)
         tutte = self._domande_numerate()
-        try:
-            escluse |= set(self.in_volo() if self.in_volo else ())
-            escluse |= set(self.non_leggibili(tutte) if self.non_leggibili else ())
-        except Exception:  # noqa: BLE001
-            pass
+        escluse = set()
+        for richiamo, argomenti in ((self.in_volo, ()), (self.non_leggibili, (tutte,))):
+            try:
+                escluse |= set(richiamo(*argomenti) if richiamo else ())
+            except Exception:  # noqa: BLE001
+                pass
         aperte = [v for v in tutte if v["chiave"] not in escluse]
-        nuove = [v for v in aperte if v["chiave"] not in self.lette]
-        scelta = nuove or (aperte if anche_dette else [])
+        nuove = [v for v in aperte if v["chiave"] not in self.lette and v["chiave"] not in self.proposte]
+        scelta = nuove or (aperte if anche_dette else [])   # «leggi» di nuovo: anche quella appena proposta
         if not scelta:
             return None
         fermi = self._fermi()
@@ -1534,7 +1535,7 @@ class Cervello:
 
     def _letta_dalla_voce(self, esito, voce):
         """La pagina dice a /api/sentita quando comincia a leggerla: solo allora e' letta (#154)."""
-        return dict(esito, letta={"numero": voce["numero"]})
+        return dict(esito, letta={"numero": voce["numero"], "passa": True})   # chiesta: si dice anche in silenzio
 
     def _comando_leggi(self, testo):
         """«leggi», «leggile», «leggi le domande», «read»: la prima domanda aperta, prima chi tiene
@@ -1554,11 +1555,19 @@ class Cervello:
         if any((self.azione_in_attesa, self.autorizzazione_in_attesa, self.conferma_lettera, self.lettera_sospesa,
                 adesso - self.chiesto_riattiva <= CORREZIONE_SECONDI)):
             return None   # c'e' una conferma in sospeso: non la butta via (#159)
-        self.attende = None
-        voce = self._da_leggere()
+        voce = self._da_leggere()   # prima di lasciare quella attesa: le trattenute restano ferme
         if voce is None:
+            self.attende = None
             return self._detto(testo, t("Non ce ne sono altre."), False)
         return self._letta_dalla_voce(self._detto(testo, self._leggi_voce(voce), False), voce)
+
+    def _risposta_a(self, voce):
+        """Vero se la risposta appena mandata era per questa domanda (non una correzione, non
+        un'altra domanda per numero): solo allora si legge la prossima (#159)."""
+        ultimo = self.ultimo_detto or {}
+        if not voce or ultimo.get("tipo") not in ("mandato", "automatica"):
+            return False
+        return ultimo.get("id") in {voce.get("domanda_id"), voce.get("progetto")} - {None}
 
     def attende_risposta(self):
         """La chiave della domanda letta che aspetta ancora la risposta, se c'e' (#154): finche' c'e',
@@ -2064,6 +2073,7 @@ class Cervello:
         inizio = time.time()
         attesa_prima = bool(self.azione_in_attesa)
         aspettava = self.attende_risposta()   # una domanda letta aspettava la risposta (#154, #159)
+        attesa = next((v for v in self.numeri.elenco() if v["chiave"] == aspettava), None) if aspettava else None
         try:
             esito = self._rispondi(testo)
         finally:
@@ -2071,15 +2081,16 @@ class Cervello:
         silenzio = self.silenzio()
         if silenzio and esito.get("mandato"):   # risposto: ora chiede se tornare a parlare (#117)
             esito = dict(esito, risposta=(esito.get("risposta") or "") + " " + self.chiedi_riattiva())
-        elif esito.get("mandato") and not esito.get("azione") and aspettava:
-            # risposta a una domanda letta: ora la prossima mai letta, una alla volta (#154).
+        elif esito.get("mandato") and not esito.get("azione") and self._risposta_a(attesa):
+            # risposta alla domanda letta: ora la prossima mai letta, una alla volta (#154).
             # «annulla» e «rispondi B» correggono ancora quella appena mandata (#159)
-            self.attende = None
-            voce = self._da_leggere()
-            if voce is not None:
+            voce = self._da_leggere()   # scelta prima di lasciare quella attesa
+            if voce is None:
+                self.attende = None
+            else:
                 mandato = self.ultimo_detto
                 frase = self._leggi_voce(voce)
-                self.mandato_prima = mandato
+                self.mandato_prima, self.letta_dopo = mandato, self.ultimo_detto
                 esito = self._letta_dalla_voce(
                     dict(esito, risposta=(esito.get("risposta") or "") + " " + frase), voce)
         esito["silenzio"] = bool(silenzio)
