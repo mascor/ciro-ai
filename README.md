@@ -418,6 +418,9 @@ read-only through Google's API (design: `docs/calendar-alerts-design.md`).
 - **Server agents**: coordinate the agents that run on remote servers, not just the Mac.
 - **Portability**: an installer, Linux and Windows.
 
+None of these is in progress: the planned issues are listed in `docs/roadmap.md`
+and are reopened when the work starts.
+
 Issues and pull requests are welcome. The design of the coordination is in
 `docs/coordination-design.md`.
 
