@@ -1,7 +1,8 @@
 # Roadmap: planned, not started
 
 On 2026-12-17 the maintainer reduced the open milestones to the work in progress
-(M17 and M18). The milestones below were never started: they are closed and
+(M17 and M18). Both were completed the same day; the maintainer's spoken check of
+them is one final round, tracked in the daily manual check (#45). The milestones below were never started: they are closed and
 their issues closed as «not planned». Each one can be reopened, with a new
 approved milestone of at most 6 issues, when the maintainer decides to do it.
 
