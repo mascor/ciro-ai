@@ -71,6 +71,7 @@ class TestConferme(BaseDomande):
                                      domanda="Cancello la cartella build?", testo="Aspetta: Rossi")
         with server._coda_lock:
             server._coda[:] = []                                     # the page already took the earlier ones
+        self.c.attende = None   # one at a time (#154): it starts after «prossima» or 2 minutes
         self.giro(voce=False)
         messaggio, = [m for m in server.messaggi_per_la_pagina() if m.get("domanda_id") == identificativo]
         server.voce_cominciata(messaggio["numero"], messaggio["id"])
@@ -103,7 +104,6 @@ class TestConferme(BaseDomande):
     def test_un_si_in_ritardo_dopo_due_domande_non_sceglie_l_ultima(self):          # issue 136
         libera = self.aspetta("atlas")                               # a session's question, just heard
         self.c.segna_sentita(libera)
-        self.c.attende = None                                        # «prossima» (#154): the next one may start
         permesso = self.permesso_cominciato()                        # then the permission starts
         self.c.sentite = [(chiave, quando - 3) for chiave, quando in self.c.sentite]
         self.c.inizio_frase = self.c.sentite[-1][1] + 0.4            # «sì» begun 0.4 s into it
@@ -124,6 +124,9 @@ class TestConferme(BaseDomande):
         """An urgent permission handed to the page, not yet started by the voice."""
         identificativo = self.chiedi(progetto="contoso", opzioni=SI_NO, raccomanda="S",
                                      domanda="Cancello la cartella build?", testo="Aspetta: Rossi")
+        self.c.attende = None   # one at a time (#154): it reaches the page after «prossima» or 2 minutes
+        with server._coda_lock:
+            server._coda[:] = []   # the page already took the earlier ones (two together become one sentence, #153)
         self.giro(voce=False)
         messaggio, = [m for m in server.messaggi_per_la_pagina() if m.get("domanda_id") == identificativo]
         return identificativo, messaggio

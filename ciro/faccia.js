@@ -928,7 +928,7 @@ async function chiediAlCervello(testo, livello, pause, iniziato) {
       return;
     }
     aggiungiMessaggio("lui", frase);
-    di(frase);
+    di(frase, dato.letta || null);   // «leggi»/«prossima»: letta quando la voce la comincia (#154)
     eseguiComando(dato);
     aggiornaQuadro();
   } catch (errore) {
