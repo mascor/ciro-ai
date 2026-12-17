@@ -17,6 +17,11 @@ Grouped by project (the repository name); inside a project URGENT items first,
 then pull requests, then issues, the most recent first; the projects with URGENT
 items come first.
 
+The same read also counts the open issues of every repository of the user's
+account and organisations (issue #170), and `quadro()` turns everything into a
+few lines for Ciro's brain, so that he can answer questions about GitHub by
+himself. `aggiorna_ora()` reads GitHub again when the user asks to check.
+
 CIRO_ISSUE=0 switches the box off; CIRO_ISSUE_OGNI sets the seconds between
 two reads (default 300).
 """
@@ -33,8 +38,12 @@ ATTIVO = os.environ.get("CIRO_ISSUE", "1") != "0"
 CAMPI = "repository,number,title,url,labels,updatedAt"
 
 _lock = threading.Lock()
-_stato = {"disponibile": False, "aggiornato": 0, "progetti": [], "totale": 0, "urgenti": 0}
+_giro_lock = threading.Lock()   # una lettura di GitHub alla volta (giro di fondo o richiesta a voce)
+_stato = {"disponibile": False, "aggiornato": 0, "progetti": [], "totale": 0, "urgenti": 0,
+          "aperte": {}}
 _filo = None
+VOCI_NEL_QUADRO = 25       # issue e PR che aspettano, nel testo per il cervello
+REPO_NEL_QUADRO = 40       # repository con issue aperte, nel testo per il cervello
 
 
 def trova_gh():
@@ -77,6 +86,27 @@ def _proprietari(gh):
         if isinstance(org, dict) and org.get("login"):
             nomi.append(org["login"])
     return nomi
+
+
+def conta_aperte():
+    """Issue aperte per repository, in tutti i repository del tuo account e delle tue
+    organizzazioni (la ricerca di GitHub ne dà al massimo 1000). None se gh non risponde."""
+    gh = trova_gh()
+    if not gh:
+        return None
+    proprietari = _proprietari(gh)
+    if not proprietari:
+        return None
+    dati = _gh_json(gh, ["search", "issues", "--state=open", "--limit", "1000", "--json", "repository"]
+                    + ["--owner=" + nome for nome in proprietari])
+    if not isinstance(dati, list):
+        return None
+    conteggi = {}
+    for voce in dati:
+        repo = (((voce or {}).get("repository") or {}).get("nameWithOwner") or "").strip()
+        if repo:
+            conteggi[repo] = conteggi.get(repo, 0) + 1
+    return conteggi
 
 
 def scarica():
@@ -132,10 +162,23 @@ def ordina(grezze):
     return gruppi
 
 
-def aggiorna(lettore=scarica):
-    """Una lettura: se riesce sostituisce i dati; se no tiene gli ultimi buoni."""
+def aggiorna(lettore=None, contatore=None):
+    """Una lettura: se riesce sostituisce i dati; se no tiene gli ultimi buoni.
+    Le issue aperte di tutti i repository si contano insieme, in un altro filo."""
+    if lettore is None:
+        lettore, contatore = scarica, conta_aperte
+    contati = {}
+    filo = None
+    if contatore is not None:
+        filo = threading.Thread(target=lambda: contati.update(valore=contatore()), daemon=True)
+        filo.start()
     grezze = lettore()
+    if filo is not None:
+        filo.join(90)
+    conteggi = contati.get("valore")
     with _lock:
+        if isinstance(conteggi, dict):
+            _stato["aperte"] = conteggi
         if grezze is None:
             if not _stato["aggiornato"]:
                 _stato["disponibile"] = False
@@ -149,8 +192,65 @@ def aggiorna(lettore=scarica):
 
 def _giro():
     while True:
-        aggiorna()
+        with _giro_lock:
+            aggiorna()
         time.sleep(OGNI)
+
+
+def acceso():
+    """Vero se il giro di fondo è partito (lo avvia il pannello alla prima richiesta)."""
+    return _filo is not None
+
+
+def aggiorna_ora(lettore=None, contatore=None):
+    """Quando l'utente chiede di controllare GitHub: rilegge subito. Se il giro di fondo
+    sta già leggendo, aspetta quella lettura invece di farne un'altra."""
+    if not ATTIVO:
+        return False
+    if not _giro_lock.acquire(blocking=False):
+        with _giro_lock:
+            return True
+    try:
+        return aggiorna(lettore, contatore)
+    finally:
+        _giro_lock.release()
+
+
+def vecchio(secondi=None):
+    """Vero se i dati mancano o sono più vecchi di due giri."""
+    with _lock:
+        aggiornato = _stato["aggiornato"]
+    return not aggiornato or time.time() - aggiornato > (secondi or 2 * OGNI)
+
+
+def quadro(en=False):
+    """Poche righe su GitHub per il cervello di Ciro (issue #170)."""
+    with _lock:
+        stato = json.loads(json.dumps(_stato))
+    if not stato["disponibile"]:
+        return ("(GitHub not available: gh is missing or not signed in)" if en else
+                "(GitHub non disponibile: gh manca o non ha fatto l'accesso)")
+    minuti = max(0, int((time.time() - stato["aggiornato"]) // 60))
+    righe = [("Read %d minutes ago." if en else "Letto %d minuti fa.") % minuti]
+    voci = [(gruppo["repo"], voce) for gruppo in stato["progetti"] for voce in gruppo["issue"]]
+    righe.append(("Waiting for the user (assigned issues, URGENT issues, pull requests to approve): %d"
+                  if en else "Aspettano l'utente (issue assegnate, issue URGENT, pull request da approvare): %d")
+                 % len(voci))
+    for repo, voce in voci[:VOCI_NEL_QUADRO]:
+        segni = ("URGENT " if voce["urgente"] else "") + ("PR " if voce["tipo"] == "pr" else "")
+        righe.append("- %s#%d %s%s" % (repo, voce["numero"], segni, voce["titolo"][:120]))
+    if len(voci) > VOCI_NEL_QUADRO:
+        righe.append(("- ... and %d more" if en else "- ... e altre %d") % (len(voci) - VOCI_NEL_QUADRO))
+    aperte = sorted(stato["aperte"].items(), key=lambda coppia: (-coppia[1], coppia[0].lower()))
+    if aperte:
+        righe.append(("Open issues in all the user's repositories: %d in %d repositories" if en else
+                      "Issue aperte in tutti i repository dell'utente: %d in %d repository")
+                     % (sum(n for _, n in aperte), len(aperte)))
+        righe += ["- %s: %d" % coppia for coppia in aperte[:REPO_NEL_QUADRO]]
+        if len(aperte) > REPO_NEL_QUADRO:
+            righe.append(("- ... and %d more repositories" if en else "- ... e altri %d repository")
+                         % (len(aperte) - REPO_NEL_QUADRO))
+    return "\n".join(righe)
 
 
 def avvia():

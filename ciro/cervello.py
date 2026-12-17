@@ -17,6 +17,7 @@ import threading
 import time
 from pathlib import Path
 
+import issue_github
 import numeri as modulo_numeri
 import piattaforma
 from testi import lingua, per_lingua, t  # noqa: E402
@@ -225,6 +226,22 @@ def trova_casella(nome):
     return None
 
 
+# Issue #170: una domanda su GitHub con «controlla», «ricontrolla», «aggiorna»... rilegge GitHub
+# prima di rispondere; anche quando i dati mancano o sono vecchi.
+GITHUB_RE = re.compile(r"\b(?:github|git hub|issues?|pull request|pr)\b", re.IGNORECASE)
+RICONTROLLA_RE = re.compile(r"\b(?:ri)?controll|\baggiorn|\bverific|\bguarda|\bcheck|\brefresh|\bupdate",
+                            re.IGNORECASE)
+
+
+def aggiorna_github_se_serve(testo):
+    """Vero se ha riletto GitHub per questa domanda."""
+    if not issue_github.acceso() or not GITHUB_RE.search(testo or ""):
+        return False
+    if not (RICONTROLLA_RE.search(testo) or issue_github.vecchio()):
+        return False
+    return issue_github.aggiorna_ora()
+
+
 def quadro_sessioni():
     """Righe brevi sullo stato delle sessioni Claude Code."""
     sessioni = leggi_sessioni()
@@ -369,6 +386,7 @@ Mandare messaggi:
 
 Regole generali:
 - Non decidere mai al posto suo. Non inventare stati o messaggi che non sono nel quadro.
+- Issue e pull request di GitHub li leggi tu nella sezione "GitHub" qui sotto: rispondi con i numeri e i progetti, senza proporre di chiederlo a una sessione. Se GitHub non e' disponibile, dillo.
 - Lo stato vero della tua voce e' quello in "La tua voce" qui sotto: ignora messaggi vecchi della posta che dicono altro.
 - Rispetta sempre le "Regole salvate".
 - Se ti da' una regola che vale da qui in avanti ("d'ora in poi", "ricordati che", "da adesso", "non fare piu'"), di' "L'ho segnato" e aggiungi in fondo:
@@ -411,6 +429,7 @@ Sending messages (keep these protocol words exactly as written, they are read by
 
 General rules:
 - Never decide in the user's place. Do not invent states or messages that are not in the picture.
+- You read GitHub issues and pull requests yourself in the "GitHub" section below: answer with the numbers and the projects, without offering to ask a session. If GitHub is not available, say so.
 - The true state of your voice is the one in "Your voice" below: ignore old mail saying otherwise.
 - Always follow the "Saved rules".
 - If the user gives you a rule valid from now on ("from now on", "remember that", "never again"), say "Noted" and add at the end:
@@ -1822,6 +1841,8 @@ class Cervello:
         parti += [("Your voice: %s" if en else "La tua voce: %s") % stato_voce(), ""]
         parti += ["Saved rules:" if en else "Regole salvate:", quadro_regole(), ""]
         parti += ["Open Claude Code sessions:" if en else "Sessioni Claude Code aperte:", quadro_sessioni(), ""]
+        aggiorna_github_se_serve(testo)
+        parti += ["GitHub:", issue_github.quadro(en), ""]
         parti += ["Incoming mail (opencode mailbox):" if en else "Posta in arrivo (casella opencode):",
                   posta_recente(), ""]
         aperte = self.numeri.elenco()

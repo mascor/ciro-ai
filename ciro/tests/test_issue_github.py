@@ -103,3 +103,74 @@ class TestAggiorna(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestQuadroPerIlCervello(unittest.TestCase):
+    """#170: the brain sees what waits on GitHub and the open issues of every repository."""
+
+    def setUp(self):
+        issue_github._stato.update(disponibile=False, aggiornato=0, progetti=[], totale=0,
+                                   urgenti=0, aperte={})
+
+    tearDown = setUp
+
+    def test_senza_dati_lo_dice(self):
+        self.assertIn("non disponibile", issue_github.quadro())
+        self.assertIn("not available", issue_github.quadro(en=True))
+
+    def test_voci_e_conteggi_di_tutti_i_repository(self):
+        conteggi = {"acme/alpha": 12, "acme/beta": 3, "other-org/delta": 7}
+        self.assertTrue(issue_github.aggiorna(lettore=lambda: GREZZE, contatore=lambda: conteggi))
+        testo = issue_github.quadro()
+        self.assertIn("- acme/beta#7 URGENT Beta fire", testo)
+        self.assertIn("- acme/alpha#2 New alpha", testo)
+        self.assertIn("22 in 3 repository", testo)
+        # più issue aperte prima
+        self.assertLess(testo.index("acme/alpha: 12"), testo.index("other-org/delta: 7"))
+        self.assertLess(testo.index("other-org/delta: 7"), testo.index("acme/beta: 3"))
+
+    def test_conteggio_guasto_tiene_quello_buono(self):
+        issue_github.aggiorna(lettore=lambda: [], contatore=lambda: {"acme/alpha": 2})
+        issue_github.aggiorna(lettore=lambda: [], contatore=lambda: None)
+        self.assertEqual(issue_github._stato["aperte"], {"acme/alpha": 2})
+
+    def test_elenco_lungo_tagliato(self):
+        molte = [issue("acme/alpha", n, "Item %d" % n) for n in range(1, 41)]
+        issue_github.aggiorna(lettore=lambda: molte, contatore=lambda: {})
+        testo = issue_github.quadro()
+        self.assertEqual(testo.count("\n- acme/alpha#"), issue_github.VOCI_NEL_QUADRO)
+        self.assertIn("e altre 15", testo)
+
+    def test_aggiorna_ora_usa_il_lettore(self):
+        chiamate = []
+        attivo, issue_github.ATTIVO = issue_github.ATTIVO, True   # anche con CIRO_ISSUE=0 nell'ambiente
+        try:
+            issue_github.aggiorna_ora(lettore=lambda: chiamate.append(1) or [], contatore=lambda: {})
+        finally:
+            issue_github.ATTIVO = attivo
+        self.assertEqual(chiamate, [1])
+        self.assertFalse(issue_github.vecchio())
+
+
+class TestConteggio(unittest.TestCase):
+    def test_conta_per_repository_di_tutti_i_proprietari(self):
+        risposte = {"user": {"login": "me"}, "user/orgs": [{"login": "acme"}]}
+        visti = []
+
+        def finto(gh, argomenti):
+            if argomenti[0] == "api":
+                return risposte[argomenti[1]]
+            visti.append(argomenti)
+            return [{"repository": {"nameWithOwner": "acme/alpha"}},
+                    {"repository": {"nameWithOwner": "acme/alpha"}},
+                    {"repository": {"nameWithOwner": "me/beta"}}, {}]
+
+        vero_gh, vero_json = issue_github.trova_gh, issue_github._gh_json
+        issue_github.trova_gh, issue_github._gh_json = (lambda: "/bin/gh"), finto
+        try:
+            self.assertEqual(issue_github.conta_aperte(), {"acme/alpha": 2, "me/beta": 1})
+        finally:
+            issue_github.trova_gh, issue_github._gh_json = vero_gh, vero_json
+        self.assertIn("--owner=me", visti[0])
+        self.assertIn("--owner=acme", visti[0])
+        self.assertIn("--state=open", visti[0])
