@@ -36,6 +36,7 @@ class AscoltoApple:
         self.processo, self.pronto, self.righe = None, False, None
         self.impossibile = False             # no swiftc or the build failed: whisper only
         self.voluto = False                  # avvia() was called: restart it if it stops
+        self.lingua_avviata = None           # the language the running helper listens in
         self._lock = threading.Lock()        # one recording at a time
         self._avvio = threading.Lock()
 
@@ -66,7 +67,8 @@ class AscoltoApple:
                 self.impossibile = True   # non si riprova a ogni frase
                 return False
             self.ferma()
-            processo = subprocess.Popen([str(self.programma), "--lingua", self.lingua(), "--resta"],
+            lingua = self.lingua()
+            processo = subprocess.Popen([str(self.programma), "--lingua", lingua, "--resta"],
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                         stderr=subprocess.DEVNULL, text=True, bufsize=1)
             righe = queue.Queue()
@@ -80,6 +82,7 @@ class AscoltoApple:
                 self.registra("ascolto-apple-non-pronto")
                 return False
             self.processo, self.righe, self.pronto = processo, righe, True
+            self.lingua_avviata = lingua
             self.registra("ascolto-apple-pronto")
             return True
         finally:
@@ -93,6 +96,12 @@ class AscoltoApple:
 
     def trascrivi(self, percorso, parole=()):
         if not (self.pronto and self.processo and self.processo.poll() is None):
+            self._riavvia()
+            return None
+        if self.lingua() != self.lingua_avviata:
+            # the user changed language: this phrase goes to whisper, the helper restarts in the new one
+            self.registra("ascolto-apple-lingua", da=self.lingua_avviata, a=self.lingua())
+            self.pronto = False
             self._riavvia()
             return None
         with self._lock:
