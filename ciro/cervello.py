@@ -718,6 +718,10 @@ SPIEGA_RE = re.compile(r"^(?:spieg\w*|explain\w*)$")
 NON_CHIARO_RE = re.compile(r"^(?:non (?:ho capito|capisco|mi e chiar[ao]|e chiar[ao])|i don't (?:understand|get it))\b")
 PAROLE_SPIEGA = {"la", "il", "lo", "mi", "me", "domanda", "numero", "per", "favore", "meglio", "ciro", "ehi", "a",
                  "the", "question", "number", "please", "to", "hey", "it"}
+# «spegni i monitor», «spegni lo schermo del mac mini», «turn off the screens» (#164): subito, senza modello
+SCHERMI_RE = re.compile(r"^(?:ciro )?(?:spegni|spengi|spegnimi|turn off|switch off)"
+                        r"(?: (?:i|il|gli|lo|tutti i|tutti gli|the|my|all the))? "
+                        r"(?:monitor|schermi|schermo|display|screens?|monitors?)\b")
 RIATTIVA_RE = re.compile(r"^(?:ciro )?(?:riattiva|riaccendi|riprendi|resume|reactivate)(?: (?:gli|the))? "
                          r"(?:avvisi|notifiche|alerts|notifications)$")
 SEGRETO_RE = re.compile(r"\b(?:sk|pk|ghp|gho|ghs|github_pat|xox[abp]|AKIA|AIza)[-_A-Za-z0-9]{12,}|"
@@ -1318,6 +1322,15 @@ class Cervello:
             self.chiesto_riattiva = 0
             return self._detto(testo, t("Va bene, resto in silenzio. Quando vuoi, di' «riattiva gli avvisi»."), False)
         return None
+
+    def _comando_schermi(self, testo):
+        detto = re.sub(r"\s+", " ", re.sub(r"[^\w'àèéìòù]+", " ", (testo or "").lower())).strip()
+        if not SCHERMI_RE.match(detto):
+            return None
+        fatto = piattaforma.spegni_schermi()
+        registra({"ora": time.strftime("%Y-%m-%d %H:%M:%S"), "tipo": "schermi-spenti", "riuscito": fatto})
+        return self._detto(testo, t("Spengo gli schermi.") if fatto else
+                           t("Non riesco a spegnere gli schermi su questo computer."), False)
 
     def _comando_spiega(self, testo):
         """«3 spiega», «spiegami la tre», «3?», «spiega», «non ho capito la tre». None se e' altro."""
@@ -2002,7 +2015,7 @@ class Cervello:
         # «Riattivo gli avvisi?», «riattiva gli avvisi»; «3 spiega», «non ho capito la tre»;
         # «cosa mi sono perso?» dall'ultima volta che hai parlato con Ciro; «pausa progetti
         # [tranne X]» / «riprendi i progetti»: subito, senza modello
-        for comando in (self._comando_silenzio, self._comando_spiega,
+        for comando in (self._comando_silenzio, self._comando_schermi, self._comando_spiega,
                         lambda detto: self._cosa_mi_sono_perso(detto, prima_di_ora), self._comando_pausa):
             fatto = comando(testo)
             if fatto is not None:

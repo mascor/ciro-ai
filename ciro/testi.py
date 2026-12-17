@@ -185,6 +185,8 @@ EN = {
     "oppure metti la chiave nel Portachiavi (servizio ciro-deepseek).":
         "I have no model to answer with. Connect DeepSeek in OpenCode with /connect, "
         "or put the API key in the Keychain under the service ciro-deepseek.",
+    "Spengo gli schermi.": "Turning the screens off.",
+    "Non riesco a spegnere gli schermi su questo computer.": "I can't turn the screens off on this computer.",
     "DeepSeek non mi ha dato una risposta. Ripeti tra un momento.":
         "DeepSeek gave me no answer. Say it again in a moment.",
     "Messaggi non letti": "Unread messages",
