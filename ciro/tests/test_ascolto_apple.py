@@ -60,6 +60,21 @@ class TestAiutante(unittest.TestCase):
             self.assertIsNone(self.apple.trascrivi("/tmp/muto.wav"))
         self.assertIn("ascolto-apple-fallito", self.registrate)
 
+    def test_cambio_di_lingua_riavvia_nella_nuova(self):
+        lingua = ["it-IT"]
+        self.apple.lingua = lambda: lingua[0]
+        self.assertTrue(self.apple.avvia())
+        self.assertEqual(self.apple.lingua_avviata, "it-IT")
+        lingua[0] = "en-US"
+        self.assertIsNone(self.apple.trascrivi("/tmp/voce.wav"))   # questa frase va a whisper
+        self.assertIn("ascolto-apple-lingua", self.registrate)
+        for _ in range(50):
+            if self.apple.pronto:
+                break
+            time.sleep(0.1)
+        self.assertEqual(self.apple.lingua_avviata, "en-US")
+        self.assertEqual(self.apple.trascrivi("/tmp/voce.wav"), "ciao ")
+
     def test_non_avviato_non_parte_da_solo(self):
         self.assertIsNone(self.apple.trascrivi("/tmp/voce.wav"))
         time.sleep(0.1)
