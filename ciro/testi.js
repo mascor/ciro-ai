@@ -83,6 +83,8 @@ const EN_UI = {
   // right panel
   "Sessioni": "Sessions",
   "Da gestire su GitHub": "To handle on GitHub",
+  "Sposta in fondo": "Move to the bottom",
+  "Riporta su": "Move back up",
   "nessuna issue": "no issues",
   "nessuna sessione aperta": "no open sessions",
   "Altre": "Other",

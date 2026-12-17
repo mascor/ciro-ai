@@ -174,3 +174,35 @@ class TestConteggio(unittest.TestCase):
         self.assertIn("--owner=me", visti[0])
         self.assertIn("--owner=acme", visti[0])
         self.assertIn("--state=open", visti[0])
+
+
+class TestInCoda(unittest.TestCase):
+    """#174: one click moves a whole project to the bottom of the box, and back."""
+
+    def dati(self):
+        return {"disponibile": True, "progetti": issue_github.ordina(GREZZE)}
+
+    def test_progetto_in_fondo_gli_altri_restano_in_ordine(self):
+        prima = [g["repo"] for g in self.dati()["progetti"]]
+        dopo = issue_github.in_coda(self.dati(), ["ACME/beta"])["progetti"]
+        self.assertEqual([g["repo"] for g in dopo], [r for r in prima if r != "acme/beta"] + ["acme/beta"])
+        self.assertEqual([g["in_coda"] for g in dopo], [False] * (len(prima) - 1) + [True])
+
+    def test_senza_scelte_niente_cambia(self):
+        dati = self.dati()
+        self.assertEqual([g["repo"] for g in issue_github.in_coda(dati, None)["progetti"]],
+                         [g["repo"] for g in dati["progetti"]])
+        self.assertNotIn("in_coda", dati["progetti"][0])   # i dati in memoria restano com'erano
+
+    def test_cambia_coda(self):
+        elenco = issue_github.cambia_coda([], "acme/beta", True)
+        self.assertEqual(elenco, ["acme/beta"])
+        elenco = issue_github.cambia_coda(elenco, "acme/alpha", True)
+        self.assertEqual(elenco, ["acme/beta", "acme/alpha"])
+        self.assertEqual(issue_github.cambia_coda(elenco, "ACME/BETA", False), ["acme/alpha"])
+        self.assertEqual(issue_github.cambia_coda(["acme/alpha"], "acme/alpha", True), ["acme/alpha"])
+
+    def test_repository_non_valido(self):
+        for repo in ("", None, "solo-nome", "a/" + "x" * 300):
+            with self.assertRaises(ValueError):
+                issue_github.cambia_coda([], repo, True)

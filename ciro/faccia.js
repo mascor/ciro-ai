@@ -1496,7 +1496,16 @@ function disegnaIssue(dati) {
     const quante = document.createElement("span");
     quante.className = "quante";
     quante.textContent = String((progetto.issue || []).length);
-    testata.append(nome, quante);
+    // #174: con un clic il progetto va in fondo (e ci resta); lo stesso pulsante lo riporta su
+    const coda = document.createElement("button");
+    coda.type = "button";
+    coda.className = "coda-issue";
+    coda.textContent = progetto.in_coda ? "↑" : "↓";
+    coda.title = T(progetto.in_coda ? "Riporta su" : "Sposta in fondo");
+    coda.setAttribute("aria-label", coda.title + " " + progetto.nome);
+    coda.addEventListener("click", () => spostaInCoda(progetto, coda));
+    if (progetto.in_coda) testata.classList.add("in-coda");
+    testata.append(nome, quante, coda);
     elencoIssue.appendChild(testata);
     for (const issue of progetto.issue || []) {
       const riga = document.createElement("li");
@@ -1587,6 +1596,20 @@ function disegnaSessioni(elenco) {
   }
   adattaSessioni();
   if (conFuoco >= 0) pannelloSessioni.querySelectorAll("button.nome")[conFuoco]?.focus();
+}
+
+async function spostaInCoda(progetto, pulsante) {
+  pulsante.disabled = true;
+  try {
+    await fetch("/api/issue/coda", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ repo: progetto.repo, in_coda: !progetto.in_coda }),
+    });
+  } catch (errore) {
+    /* server non raggiungibile: il pulsante torna attivo al prossimo giro */
+  }
+  firmaIssue = "";
+  aggiornaQuadro();
 }
 
 // ------------------------------------------- gruppo di una sessione (issue #100)

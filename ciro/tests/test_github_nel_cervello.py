@@ -5,7 +5,10 @@ Run from ciro/: python3 -m unittest tests.test_github_nel_cervello
 No network and no gh: the GitHub reads are fake.
 """
 
+import json
 import time
+import urllib.error
+import urllib.request
 
 import issue_github
 from tests.test_coordinamento_ciro import BaseCiro, modulo_cervello, server
@@ -70,3 +73,53 @@ class TestGithubNelCervello(BaseCiro):
         self.assertIn("without offering to ask a session", prompt)
         self.assertIn("11 in 2 repositories", prompt)
         self.assertEqual(self.letture, [1])
+
+
+class TestCodaDallaPagina(BaseCiro):
+    """#174: the page button saves the choice, and /api/quadro shows the project at the bottom."""
+
+    def setUp(self):
+        super().setUp()
+        import threading
+        from http.server import ThreadingHTTPServer
+        self.http = ThreadingHTTPServer(("127.0.0.1", 0), server.Gestore)
+        threading.Thread(target=self.http.serve_forever, daemon=True).start()
+        self.porta = self.http.server_address[1]
+        self.stato_prima = dict(issue_github._stato)
+        issue_github._stato.update(disponibile=True, aggiornato=int(time.time()), progetti=[
+            {"nome": "alpha", "repo": "acme/alpha", "urgenti": 0, "issue": []},
+            {"nome": "beta", "repo": "acme/beta", "urgenti": 0, "issue": []}])
+        self.leggi_prima = issue_github.leggi
+        issue_github.leggi = lambda: json.loads(json.dumps(issue_github._stato))   # niente giro con gh
+
+    def tearDown(self):
+        issue_github.leggi = self.leggi_prima
+        issue_github._stato.clear()
+        issue_github._stato.update(self.stato_prima)
+        self.http.shutdown()
+        self.http.server_close()
+        super().tearDown()
+
+    def post(self, dato):
+        richiesta = urllib.request.Request("http://127.0.0.1:%d/api/issue/coda" % self.porta,
+                                           data=json.dumps(dato).encode(), method="POST",
+                                           headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(richiesta, timeout=10) as risposta:
+            return json.loads(risposta.read())
+
+    def ordine(self):
+        dati = server.quadro()["issue"]
+        return [(p["repo"], p["in_coda"]) for p in dati["progetti"]]
+
+    def test_in_fondo_e_di_nuovo_su(self):
+        self.assertEqual(self.ordine(), [("acme/alpha", False), ("acme/beta", False)])
+        self.assertEqual(self.post({"repo": "acme/alpha", "in_coda": True})["in_coda"], ["acme/alpha"])
+        self.assertEqual(modulo_cervello.leggi_impostazioni()["issue_in_coda"], ["acme/alpha"])
+        self.assertEqual(self.ordine(), [("acme/beta", False), ("acme/alpha", True)])
+        self.post({"repo": "acme/alpha", "in_coda": False})
+        self.assertEqual(self.ordine(), [("acme/alpha", False), ("acme/beta", False)])
+
+    def test_repository_non_valido(self):
+        with self.assertRaises(urllib.error.HTTPError) as errore:
+            self.post({"repo": "niente", "in_coda": True})
+        self.assertEqual(errore.exception.code, 400)
