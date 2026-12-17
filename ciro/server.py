@@ -87,6 +87,11 @@ _cervello.nascondi = lambda chiave: nascondi(chiave)
 _cervello.riassunto_perso = lambda dal: frase_perso(dal)
 _cervello.materiale = lambda chiave: materiale_domanda(chiave)
 _cervello.numera = lambda: attese()
+# «leggi»/«prossima» non rileggono cio' che la pagina ha gia' e sta per dire (#154); quelle ancora in coda
+# si possono leggere: filtra_coda poi le salta
+_cervello.in_volo = lambda: alla_pagina()
+# senza chiamare attese(): il cervello e' sotto lucchetto e attese() rinumera le domande
+_cervello.non_leggibili = lambda voci: set(_senza_voce) | {v["chiave"] for v in voci if in_pausa(v.get("progetto"))}
 _cervello_lock = threading.Lock()
 _kokoro = None
 _kokoro_lock = threading.Lock()
@@ -1038,7 +1043,12 @@ def attese(sessioni=None):
     numera(elenco)
     for voce in elenco:
         voce["chiave"] = chiave_numero(voce)   # per la × del pannello
+    global _senza_voce   # righe solo per il pannello: «leggi»/«prossima» non le dicono (#154)
+    _senza_voce = frozenset(v["chiave"] for v in elenco if v.get("a_voce") is False)   # un passo solo
     return elenco[:40]   # il pannello scorre (19/11/2026): prima 10, e i messaggi di Chat sparivano
+
+
+_senza_voce = frozenset()   # chiavi delle righe che non si dicono a voce, dall'ultimo attese()
 
 
 def fermo_scheda(scheda):
@@ -1440,10 +1450,18 @@ def gia_annunciata(voce, detti, adesso):
     return detta >= adesso - (voce.get("secondi") or 0) or adesso - detta < RIPETUTA
 
 
-def in_volo():
-    """Le domande il cui annuncio e' in coda o gia' alla pagina, ma non ancora cominciato."""
+def alla_pagina():
+    """Le domande gia' date alla pagina e non ancora cominciate dalla voce."""
     with _coda_lock:
-        messaggi = _coda + [c["messaggio"] for c in _consegnati.values()]
+        messaggi = [c["messaggio"] for c in _consegnati.values()]
+    return {chiave for m in messaggi for chiave in m.get("_chiavi") or m.get("chiavi") or ()}
+
+
+def in_volo(con_trattenute=True):
+    """Le domande il cui annuncio e' in coda o gia' alla pagina, ma non ancora cominciato; con
+    con_trattenute anche quelle che aspettano la risposta alla domanda letta (#154)."""
+    with _coda_lock:
+        messaggi = _coda + [c["messaggio"] for c in _consegnati.values()] + (_trattenute if con_trattenute else [])
     return {chiave for m in messaggi for chiave in m.get("_chiavi") or m.get("chiavi") or ()}
 
 
@@ -1500,6 +1518,7 @@ def messaggi_per_la_pagina():
         with _coda_lock:
             presi = [m for m in _coda if not zitto or m.get("da") in PASSANO_IN_SILENZIO]
             _coda[:] = [m for m in _coda if not any(m is p for p in presi)]
+        presi = trattieni_mentre_aspetta(presi)
         pronti = filtra_coda(presi) if presi else []
         if not zitto and _cervello.silenzio():   # «3 spiega» e' arrivato mentre li preparavo
             fermi = [m for m in pronti if m.get("da") not in PASSANO_IN_SILENZIO]
@@ -1514,6 +1533,60 @@ def messaggi_per_la_pagina():
                 usciti.append(dict({k: v for k, v in messaggio.items() if not k.startswith("_")},
                                    id=identificativo, passa=messaggio.get("da") in PASSANO_IN_SILENZIO))
     return usciti
+
+
+_trattenute_viste = set()   # domande trattenute gia' guardate: un'urgente si annuncia una volta sola
+_trattenute = []   # domande che aspettano la risposta a quella letta: fuori da _coda, non ne riempiono i posti
+
+
+def _e_domanda(messaggio):
+    return messaggio.get("tipo") == "domanda" or messaggio.get("da") in ("avvisi", "raggruppate")
+
+
+def _trattenibile(messaggio):
+    """Una domanda che puo' aspettare: non il permesso di un hook, che scade in un minuto."""
+    if not _e_domanda(messaggio):
+        return False
+    if messaggio.get("domanda_id"):
+        try:
+            return domande.leggi(messaggio["domanda_id"]).get("canale") != "hook"
+        except Exception:  # noqa: BLE001
+            return True
+    return True
+
+
+def trattieni_mentre_aspetta(presi):
+    """#154: una domanda alla volta. Finche' Ciro aspetta la risposta a quella letta, le altre domande
+    restano in coda (il pannello le mostra subito); un'urgente si annuncia con una riga sola."""
+    if not _cervello.attende_risposta():
+        with _coda_lock:   # risposto, o «prossima», o passati 2 minuti: tornano davanti
+            tornano, _trattenute[:] = list(_trattenute), []
+        if tornano and _cervello.silenzio():   # «3 spiega»: aspettano in coda come gli altri avvisi
+            _rimetti_in_coda(tornano)
+            return presi
+        return tornano + presi
+    trattenute = [m for m in presi if _trattenibile(m)]
+    if not trattenute:
+        return presi
+    with _coda_lock:   # non in _coda: i suoi limiti restano per gli avvisi nuovi (#153)
+        _trattenute.extend(o for m in trattenute for o in m.get("_originali") or [m])
+        del _trattenute[:-50]
+    presi = [m for m in presi if not any(m is r for r in trattenute)]
+    nuove = {c for m in trattenute for c in m.get("_chiavi") or m.get("chiavi") or ()} - _trattenute_viste
+    if not nuove:
+        return presi
+    try:
+        fermi = {v.get("chiave"): v for v in attese() if v.get("fermo")}
+    except Exception:  # noqa: BLE001
+        fermi = {}
+    for messaggio in trattenute:
+        urgenti = [c for c in messaggio.get("_chiavi") or messaggio.get("chiavi") or () if c in fermi and c in nuove]
+        if urgenti:
+            progetto = fermi[urgenti[0]].get("progetto") or t("una sessione")
+            presi.append({"testo": t("È arrivata una domanda urgente da %s. Di' «prossima» per sentirla.") % progetto,
+                          "da": "urgente-in-attesa", "quando": time.time()})
+    _trattenute_viste.update(nuove)
+    return presi
 
 
 def _rimetti_in_coda(messaggi):
@@ -1689,9 +1762,10 @@ def sorveglia_attese():
 
 # --------------------------------------------- coda al risveglio
 # Mentre Ciro dorme gli avvisi si accumulano: quando la pagina li prende, Ciro
-# dice solo quelli ancora aperti, e se le domande sono piu' di 3 una frase sola.
+# dice solo quelli ancora aperti; se le domande sono piu' di una, una frase sola con quante sono e
+# quante tengono fermo qualcuno, poi aspetta «leggi» (#153).
 ETA_MASSIMA_CODA = 15 * 60
-DOMANDE_DA_LEGGERE = 3
+DOMANDE_DA_LEGGERE = 1
 
 
 def filtra_coda(voci, attuali=None, adesso=None):
@@ -1709,6 +1783,11 @@ def filtra_coda(voci, attuali=None, adesso=None):
                 tenute.append(messaggio)
                 registra("avviso", testo=messaggio["testo"])
             continue
+        chiavi_voce = voce.get("_chiavi") or ()
+        if chiavi_voce and _e_domanda(voce) and all(
+                _cervello.lette.get(c, 0) >= float(voce.get("quando") or adesso)
+                or adesso - _cervello.proposte.get(c, 0) < modulo_cervello.PROPOSTA_SECONDI for c in chiavi_voce):
+            continue   # letta, o data alla voce, nel frattempo con «leggi» o «prossima» (#154)
         if voce.get("domanda_id") and voce.get("tipo") == "domanda":
             try:
                 aperta = domande.leggi(voce["domanda_id"]).get("stato") == "in-attesa"
@@ -1727,18 +1806,34 @@ def filtra_coda(voci, attuali=None, adesso=None):
             aperta = adesso - float(voce.get("quando") or adesso) <= ETA_MASSIMA_CODA
         if aperta:
             tenute.append(voce)
-    da_decidere = [v for v in tenute if v.get("tipo") == "domanda" or v.get("da") == "avvisi"]
+    # il permesso di un hook scade in un minuto: si legge da solo, mai dentro il riassunto (#153)
+    da_decidere = [v for v in tenute if (v.get("tipo") == "domanda" or v.get("da") == "avvisi") and _trattenibile(v)]
     if len(da_decidere) > DOMANDE_DA_LEGGERE:
-        progetti = [v.get("progetto") or t("una sessione") for v in da_decidere]
-        frase = (t("Ci sono %d domande per te: da %s. Le trovi a sinistra; dimmi da quale parto.")
-                 % (len(da_decidere), _elenco(progetti)))
-        chiavi = [c for v in da_decidere for c in v.get("_chiavi") or ()]
+        # l'elenco orario arrivato mentre dormiva entra nella stessa frase
+        da_decidere += [v for v in tenute if v.get("da") == "raggruppate" and v not in da_decidere]
+        chiavi = list(dict.fromkeys(c for v in da_decidere for c in v.get("_chiavi") or ()))
+        frase = frase_riassunto(chiavi)
         tenute = [v for v in tenute if v not in da_decidere] + [
             {"testo": frase, "da": "riassunto", "numero": NESSUNA_DOMANDA, "quando": adesso, "_chiavi": chiavi,
              "_originali": [o for v in da_decidere for o in v.get("_originali") or [v]],
              "_al_via": lambda: _elenco_detto(chiavi, frase)}]
         registra("coda-riassunta", testo=frase)
     return tenute
+
+
+def frase_riassunto(chiavi):
+    """«Hai 5 domande, 2 tengono fermo qualcuno. Di' «leggi» per sentirle.» (#153)"""
+    try:
+        fermi = sum(1 for v in attese() if v.get("fermo") and v.get("chiave") in chiavi)
+    except Exception:  # noqa: BLE001
+        fermi = 0
+    if fermi == 1:
+        quanti = t("Hai %d domande, una tiene fermo qualcuno.") % len(chiavi)
+    elif fermi:
+        quanti = t("Hai %d domande, %d tengono fermo qualcuno.") % (len(chiavi), fermi)
+    else:
+        quanti = t("Hai %d domande.") % len(chiavi)
+    return quanti + " " + t("Di' «leggi» per sentirle.")
 
 
 # ------------------------------------------------- domande strutturate

@@ -649,6 +649,21 @@ def imposta(chiave, valore):
 
 FILE_MUTO = Path.home() / ".config/faccia/muto"
 
+# «leggi» dopo il riepilogo dell'accensione (#153)
+LEGGI = {"leggi", "leggile", "leggimele", "leggi le domande", "leggimi le domande", "leggi la prima",
+         "read", "read them", "read the questions", "read the first"}
+
+# «prossima»: la domanda dopo, una alla volta (#154)
+# niente «avanti» / «vai avanti»: sono un «sì» per una conferma o una domanda (#159)
+PROSSIMA = {"prossima", "la prossima", "prossima domanda", "la prossima domanda", "passa alla prossima",
+            "next", "next one", "next question", "the next one"}
+# una domanda appena proposta con «leggi»/«prossima» ma non ancora cominciata dalla voce: non si
+# ripropone e non si ridice dalla coda per questo tempo (#154)
+PROPOSTA_SECONDI = 90
+# una domanda letta aspetta la risposta al massimo per questo tempo: poi le altre possono passare (#154)
+ATTESA_RISPOSTA = 120
+MEMORIA_LETTE = 24 * 3600
+
 # ringraziamenti e saluti senza richiesta: niente modello, niente risposta
 CHIACCHIERA = {"grazie", "grazie mille", "grazie ciro", "ok grazie", "perfetto grazie",
                "grazie a tutti", "ok", "va bene", "bene", "ciao", "a dopo"}
@@ -814,6 +829,13 @@ class Cervello:
         # vanno solo li'. tipo: domanda, automatica, avviso, proposta, mandato
         self.ultimo_detto = None
         self.sentite = []          # [(chiave, quando)]: domande lette davvero dalla voce, in ordine (#121)
+        self.attende = None        # (chiave, quando): domanda letta che aspetta la risposta; le altre aspettano (#154)
+        self.lette = {}            # chiave -> quando: domande lette davvero a voce (il pannello non conta, #154)
+        self.proposte = {}         # chiave -> quando: date alla voce con «leggi»/«prossima», non ancora cominciate
+        self.mandato_prima = None  # la risposta appena mandata, se dopo Ciro ha letto la prossima (#159)
+        self.letta_dopo = None     # ultimo_detto messo dalla lettura automatica: mandato_prima vale finche' resta lui
+        self.in_volo = None        # il server: chiavi gia' in coda o alla pagina, da non rileggere (#154)
+        self.non_leggibili = None  # il server: chiavi in pausa o non da dire a voce (#154)
         self.risposte_libere = {}  # chiave -> quando: risposte gia' mandate a domande del terminale
         self.numera = None         # il server collega chi da' il numero alle domande appena arrivate (#128)
         self.materiale = None      # il server collega chiave -> messaggio intero di chi fa la domanda (#116)
@@ -954,6 +976,8 @@ class Cervello:
             return None
         adesso = time.time()
         ultimo = self.ultimo_detto or {}
+        if self.mandato_prima and self.ultimo_detto is self.letta_dopo:
+            ultimo = self.mandato_prima   # Ciro ha letto la prossima: si corregge quella appena mandata (#159)
         libera = self.libera_recente
         if (libera and ultimo.get("tipo") == "mandato" and ultimo.get("id") == libera["progetto"]
                 and adesso - libera["ora"] <= CORREZIONE_SECONDI):
@@ -1171,6 +1195,14 @@ class Cervello:
             return self._rispondi_lettera(self.domande_in_attesa[ultimo["id"]], lettera, testo,
                                           ambigua=bool(trovata) and not era_numero, conferma=da_confermare,
                                           alternativa=alternativa, sentito=detto_parole)
+        # #154: le altre aspettano in silenzio finche' non rispondi a quella letta: la risposta e' sua
+        atteso = self.attende_risposta()
+        cominciata = self.inizio_frase or time.time()
+        if ultimo.get("tipo") == "domanda" and atteso and ultimo.get("id") == atteso \
+                and atteso in self.domande_in_attesa and cominciata >= self.attende[1]:
+            return self._rispondi_lettera(self.domande_in_attesa[atteso], lettera, testo,
+                                          ambigua=bool(trovata) and not era_numero, conferma=da_confermare,
+                                          alternativa=alternativa, sentito=detto_parole)
         if len(self.domande_in_attesa) == 1:
             scheda = next(iter(self.domande_in_attesa.values()))
             # dopo un riavvio Ciro non ha ancora detto nulla: c'e' una sola domanda
@@ -1206,6 +1238,12 @@ class Cervello:
                 self.scelta_interrotta = quando if numero_atteso else 0
             self.numeri.segna_detta(voce["chiave"])
             self.sentite = [s for s in self.sentite if s[0] != voce["chiave"]][-4:] + [(voce["chiave"], quando)]
+            self.attende = (voce["chiave"], quando)
+            self._letta(voce["chiave"])
+
+    def _letta(self, chiave):
+        self.lette = {k: q for k, q in self.lette.items() if time.time() - q < MEMORIA_LETTE}
+        self.lette[chiave] = time.time()
 
     def _dimentica_conferme(self):
         """Si e' cambiato argomento: un «sì» non vale piu' per quello che Ciro aspettava prima (#129).
@@ -1242,6 +1280,9 @@ class Cervello:
         nessun'altra spiegata o rimasta in sospeso prima (#127)."""
         self.numeri.segna_detta(voce["chiave"])
         self.sentite = [(voce["chiave"], time.time())]
+        self.attende = (voce["chiave"], time.time())
+        self.proposte[voce["chiave"]] = time.time()   # letta solo quando la voce la comincia (#154)
+        self.mandato_prima = None
         self.spiegata = None
         self._dimentica_conferme()
         self.interrotta = self.scelta_interrotta = 0
@@ -1452,6 +1493,92 @@ class Cervello:
             return self._rispondi_numerata(voce, lettera, testo, detto)
         self.lettera_sospesa = lettera
         return self._detto(testo, self._quale_domanda(), False)
+
+    @staticmethod
+    def _detto_semplice(testo):
+        detto = re.sub(r"\s+", " ", re.sub(r"[^\w'àèéìòù]+", " ", testo.lower())).strip()
+        return re.sub(r"^ciro ", "", detto)
+
+    def _fermi(self):
+        """Le chiavi delle domande che tengono fermo qualcuno (dal server)."""
+        if not self.numera:
+            return set()
+        try:
+            return {v.get("chiave") for v in self.numera() if v.get("fermo")}
+        except Exception:  # noqa: BLE001
+            return set()
+
+    def _da_leggere(self, anche_dette=False):
+        """La prossima domanda da leggere: mai letta prima, chi tiene fermo qualcuno per prima (#154).
+        Con anche_dette, se le ha gia' lette tutte, la prima aperta (per «leggi»)."""
+        adesso = time.time()
+        self.proposte = {k: q for k, q in self.proposte.items() if adesso - q < PROPOSTA_SECONDI}
+        tutte = self._domande_numerate()
+        escluse = set()
+        for richiamo, argomenti in ((self.in_volo, ()), (self.non_leggibili, (tutte,))):
+            try:
+                escluse |= set(richiamo(*argomenti) if richiamo else ())
+            except Exception:  # noqa: BLE001
+                pass
+        aperte = [v for v in tutte if v["chiave"] not in escluse]
+        nuove = [v for v in aperte if v["chiave"] not in self.lette and v["chiave"] not in self.proposte]
+        scelta = nuove or (aperte if anche_dette else [])   # «leggi» di nuovo: anche quella appena proposta
+        if not scelta:
+            return None
+        fermi = self._fermi()
+        return min(scelta, key=lambda v: (v["chiave"] not in fermi, v["numero"]))
+
+    def _leggi_voce(self, voce):
+        self._richiama(voce)
+        frase = senza_segreti(voce.get("frase")) or voce.get("progetto") or ""   # #137
+        return t("Domanda %s, ") % modulo_numeri.parola(voce["numero"], lingua()) + frase[:1].lower() + frase[1:]
+
+    def _letta_dalla_voce(self, esito, voce):
+        """La pagina dice a /api/sentita quando comincia a leggerla: solo allora e' letta (#154)."""
+        return dict(esito, letta={"numero": voce["numero"], "passa": True})   # chiesta: si dice anche in silenzio
+
+    def _comando_leggi(self, testo):
+        """«leggi», «leggile», «leggi le domande», «read»: la prima domanda aperta, prima chi tiene
+        fermo qualcuno (#153). None se e' altro."""
+        if self._detto_semplice(testo) not in LEGGI:
+            return None
+        voce = self._da_leggere(anche_dette=True)
+        if voce is None:
+            return self._detto(testo, t("Non ci sono domande per te."), False)
+        return self._letta_dalla_voce(self._detto(testo, self._leggi_voce(voce), False), voce)
+
+    def _comando_prossima(self, testo):
+        """«prossima», «avanti», «next»: lascia questa domanda e legge la prossima mai letta (#154)."""
+        if self._detto_semplice(testo) not in PROSSIMA:
+            return None
+        adesso = time.time()
+        if any((self.azione_in_attesa, self.autorizzazione_in_attesa, self.conferma_lettera, self.lettera_sospesa,
+                adesso - self.chiesto_riattiva <= CORREZIONE_SECONDI)):
+            return None   # c'e' una conferma in sospeso: non la butta via (#159)
+        voce = self._da_leggere()   # prima di lasciare quella attesa: le trattenute restano ferme
+        if voce is None:
+            self.attende = None
+            return self._detto(testo, t("Non ce ne sono altre."), False)
+        return self._letta_dalla_voce(self._detto(testo, self._leggi_voce(voce), False), voce)
+
+    def _risposta_a(self, voce):
+        """Vero se la risposta appena mandata era per questa domanda (non una correzione, non
+        un'altra domanda per numero): solo allora si legge la prossima (#159)."""
+        ultimo = self.ultimo_detto or {}
+        if not voce or ultimo.get("tipo") not in ("mandato", "automatica"):
+            return False
+        return ultimo.get("id") in {voce.get("domanda_id"), voce.get("progetto")} - {None}
+
+    def attende_risposta(self):
+        """La chiave della domanda letta che aspetta ancora la risposta, se c'e' (#154): finche' c'e',
+        le altre domande restano in coda."""
+        if not self.attende:
+            return None
+        chiave, quando = self.attende
+        if time.time() - quando > ATTESA_RISPOSTA or chiave not in {v["chiave"] for v in self._domande_numerate()}:
+            self.attende = None
+            return None
+        return chiave
 
     def _quale_domanda(self):
         aperte = self._domande_numerate()   # un messaggio di Chat non si risponde per numero
@@ -1945,6 +2072,8 @@ class Cervello:
         """Risponde e scrive lo scambio nel registro (per capire i bug)."""
         inizio = time.time()
         attesa_prima = bool(self.azione_in_attesa)
+        aspettava = self.attende_risposta()   # una domanda letta aspettava la risposta (#154, #159)
+        attesa = next((v for v in self.numeri.elenco() if v["chiave"] == aspettava), None) if aspettava else None
         try:
             esito = self._rispondi(testo)
         finally:
@@ -1952,6 +2081,18 @@ class Cervello:
         silenzio = self.silenzio()
         if silenzio and esito.get("mandato"):   # risposto: ora chiede se tornare a parlare (#117)
             esito = dict(esito, risposta=(esito.get("risposta") or "") + " " + self.chiedi_riattiva())
+        elif esito.get("mandato") and not esito.get("azione") and self._risposta_a(attesa):
+            # risposta alla domanda letta: ora la prossima mai letta, una alla volta (#154).
+            # «annulla» e «rispondi B» correggono ancora quella appena mandata (#159)
+            voce = self._da_leggere()   # scelta prima di lasciare quella attesa
+            if voce is None:
+                self.attende = None
+            else:
+                mandato = self.ultimo_detto
+                frase = self._leggi_voce(voce)
+                self.mandato_prima, self.letta_dopo = mandato, self.ultimo_detto
+                esito = self._letta_dalla_voce(
+                    dict(esito, risposta=(esito.get("risposta") or "") + " " + frase), voce)
         esito["silenzio"] = bool(silenzio)
         self.ultima = time.strftime("%d/%m %H:%M")
         self._salva()
@@ -2015,7 +2156,8 @@ class Cervello:
         # «Riattivo gli avvisi?», «riattiva gli avvisi»; «3 spiega», «non ho capito la tre»;
         # «cosa mi sono perso?» dall'ultima volta che hai parlato con Ciro; «pausa progetti
         # [tranne X]» / «riprendi i progetti»: subito, senza modello
-        for comando in (self._comando_silenzio, self._comando_schermi, self._comando_spiega,
+        for comando in (self._comando_silenzio, self._comando_schermi, self._comando_spiega, self._comando_leggi,
+                        self._comando_prossima,
                         lambda detto: self._cosa_mi_sono_perso(detto, prima_di_ora), self._comando_pausa):
             fatto = comando(testo)
             if fatto is not None:

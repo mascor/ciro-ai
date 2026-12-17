@@ -69,6 +69,9 @@ class TestConferme(BaseDomande):
         """An urgent permission starts on the page while Ciro waits for a «sì» (#136)."""
         identificativo = self.chiedi(progetto="contoso", opzioni=SI_NO, raccomanda="S",
                                      domanda="Cancello la cartella build?", testo="Aspetta: Rossi")
+        with server._coda_lock:
+            server._coda[:] = []                                     # the page already took the earlier ones
+        self.c.attende = None   # one at a time (#154): it starts after «prossima» or 2 minutes
         self.giro(voce=False)
         messaggio, = [m for m in server.messaggi_per_la_pagina() if m.get("domanda_id") == identificativo]
         server.voce_cominciata(messaggio["numero"], messaggio["id"])
@@ -121,6 +124,9 @@ class TestConferme(BaseDomande):
         """An urgent permission handed to the page, not yet started by the voice."""
         identificativo = self.chiedi(progetto="contoso", opzioni=SI_NO, raccomanda="S",
                                      domanda="Cancello la cartella build?", testo="Aspetta: Rossi")
+        self.c.attende = None   # one at a time (#154): it reaches the page after «prossima» or 2 minutes
+        with server._coda_lock:
+            server._coda[:] = []   # the page already took the earlier ones (two together become one sentence, #153)
         self.giro(voce=False)
         messaggio, = [m for m in server.messaggi_per_la_pagina() if m.get("domanda_id") == identificativo]
         return identificativo, messaggio
