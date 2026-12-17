@@ -1456,14 +1456,16 @@ button {
 @media (min-width: 861px), (min-width: 561px) and (orientation: portrait) {
   body.con-issue, body.con-issue #scena {
     --ciro: clamp(90px, 15vh, 200px);
-    --zona-ciro: clamp(200px, 39vh, 510px);   /* un po' più alta: entrano le issue */
+    --zona-ciro: clamp(220px, 45vh, 590px);   /* più alta: entrano le issue (#174: «un po' più grande») */
     /* ricalcolate qui: le variabili che dipendono da --ciro si fissano dove sono dichiarate */
     --centro-ciro: calc(100vw - var(--ciro) / 2 - 30px);
     --accanto-ciro: calc(var(--ciro) + 64px);
-    --larghezza-issue: calc((var(--destra) - 56px) * .5);
+    --larghezza-issue: calc((var(--destra) - 56px) * var(--quota-issue, .5));
     --dopo-issue: calc(var(--fascia) + 28px + var(--larghezza-issue) + 24px);
   }
   body.con-issue #sottotitoli, body.con-issue #chat { left: var(--dopo-issue); }
+  /* #174: più largo sulla TV; sotto i 1400 px resta a metà, i messaggi con Ciro hanno bisogno di spazio */
+  @media (min-width: 1400px) { body.con-issue, body.con-issue #scena { --quota-issue: .55; } }
   #pannello-issue:not([hidden]) {
     position: absolute;
     display: flex;
@@ -1508,7 +1510,25 @@ button {
   }
   #elenco-issue .progetto-issue:first-child { margin-top: 0; }
   #elenco-issue .progetto-issue.con-urgenti { color: #ff8a8a; border-color: #d3222f; }
-  #elenco-issue .progetto-issue .quante { font-weight: 600; opacity: .8; }
+  #elenco-issue .progetto-issue .quante { font-weight: 600; opacity: .8; margin-left: auto; }
+  #elenco-issue .progetto-issue { align-items: center; gap: .5em; }
+  #elenco-issue .progetto-issue.in-coda { opacity: .65; }
+  /* #174: il progetto in fondo con un clic; pulsante grande, si usa da lontano */
+  #elenco-issue .coda-issue {
+    flex: none;
+    min-width: 1.8em;
+    padding: 0 .35em;
+    border: 2px solid #64778c;
+    border-radius: 6px;
+    background: #1d2b42;
+    color: #fff;
+    font: inherit;
+    font-weight: 700;
+    line-height: 1.3;
+    cursor: pointer;
+  }
+  #elenco-issue .coda-issue:hover, #elenco-issue .coda-issue:focus-visible { background: #2c3d57; border-color: var(--ciano); }
+  #elenco-issue .coda-issue:disabled { opacity: .5; cursor: wait; }
   #elenco-issue .issue a {
     display: flex;
     align-items: baseline;

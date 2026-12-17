@@ -162,6 +162,29 @@ def ordina(grezze):
     return gruppi
 
 
+def in_coda(dati, repo_in_coda):
+    """I progetti che l'utente ha spostato in fondo con un clic (#174): sotto gli altri,
+    nello stesso ordine tra loro, segnati con «in_coda». Non cambia i dati in memoria."""
+    dati = dict(dati or {})
+    scelti = {str(repo).lower() for repo in repo_in_coda or []}
+    progetti = [dict(progetto, in_coda=str(progetto.get("repo", "")).lower() in scelti)
+                for progetto in dati.get("progetti") or []]
+    progetti.sort(key=lambda progetto: progetto["in_coda"])   # stabile: l'ordine resta
+    dati["progetti"] = progetti
+    return dati
+
+
+def cambia_coda(repo_in_coda, repo, in_fondo):
+    """Il nuovo elenco dei repository in coda dopo un clic sul pulsante del progetto."""
+    repo = str(repo or "").strip()
+    if not repo or "/" not in repo or len(repo) > 200:
+        raise ValueError("repository non valido")
+    elenco = [r for r in repo_in_coda or [] if str(r).lower() != repo.lower()]
+    if in_fondo:
+        elenco.append(repo)
+    return elenco
+
+
 def aggiorna(lettore=None, contatore=None):
     """Una lettura: se riesce sostituisce i dati; se no tiene gli ultimi buoni.
     Le issue aperte di tutti i repository si contano insieme, in un altro filo."""

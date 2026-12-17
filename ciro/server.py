@@ -2601,7 +2601,8 @@ def quadro():
             "pausa": stato_pausa(), "silenzio": bool(_cervello.silenzio()), "avvisi_ogni": avvisi_ogni(), "collaudo": _collaudo.fase, "guida": _collaudo.stato_guida(),
             "calibrato": bool(modulo_cervello.leggi_impostazioni().get(modulo_cervello.chiave_lingua("calibrato"))),
             "lingua": lingua(),
-            "issue": issue_github.leggi(),
+            "issue": issue_github.in_coda(issue_github.leggi(),
+                                          modulo_cervello.leggi_impostazioni().get("issue_in_coda")),
             "microfono": {"soglia": modulo_cervello.leggi_impostazioni().get("soglia_microfono"),
                           "fine_frase_ms": modulo_cervello.profilo_voce().get("fine_frase_ms"),
                           "eco": modulo_cervello.profilo_voce().get("eco")}}
@@ -2819,6 +2820,16 @@ class Gestore(BaseHTTPRequestHandler):
             elif percorso == "/api/pausa":
                 dato = json.loads(corpo or b"{}")
                 self._invia(200, json.dumps(imposta_pausa(dato.get("attiva"), dato.get("solo"))))
+            elif percorso == "/api/issue/coda":
+                dato = json.loads(corpo or b"{}")
+                try:
+                    elenco = issue_github.cambia_coda(modulo_cervello.leggi_impostazioni().get("issue_in_coda"),
+                                                      dato.get("repo"), bool(dato.get("in_coda")))
+                except ValueError as errore:
+                    self._errore(400, str(errore))
+                    return
+                modulo_cervello.imposta("issue_in_coda", elenco)
+                self._invia(200, json.dumps({"ok": True, "in_coda": elenco}))
             elif percorso == "/api/gruppo":
                 dato = json.loads(corpo or b"{}")
                 try:
