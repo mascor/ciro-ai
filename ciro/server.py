@@ -29,6 +29,7 @@ from testi import lingua, t  # noqa: E402
 import calendario as modulo_calendario
 import chat as modulo_chat
 import nome as modulo_nome
+import banco_nome as modulo_banco_nome
 import numeri as numeri_parlati
 import testi as modulo_testi  # noqa: E402
 import ascolto_apple  # noqa: E402
@@ -461,6 +462,54 @@ def trascrivi_apple(percorso):
     testo = pulisci_trascrizione(sentito)
     registra("ascolto-apple", secondi=round(time.time() - inizio, 2), testo=testo[:120])
     return testo
+
+
+def _whisper_su_file(percorso_modello, percorso):
+    """Un file con un modello di whisper e il VAD: il server gia' caricato, altrimenti whisper-cli."""
+    caricato = _whisper_caricati.get(str(percorso_modello))
+    sentito = caricato.trascrivi(percorso) if caricato else None
+    if sentito is None:
+        if not Path(percorso_modello).is_file():
+            return None
+        esito = subprocess.run([WHISPER, "-m", str(percorso_modello), "-l", lingua_whisper(), "-nt", "-np",
+                                *opzioni_vad(), "-f", str(percorso)], capture_output=True, text=True, timeout=180)
+        if esito.returncode != 0:
+            return None
+        sentito = esito.stdout
+    return pulisci_trascrizione(sentito)
+
+
+def motori_nome():
+    """I motori che il banco del nome confronta (#183): solo quelli che ci sono su questo Mac."""
+    motori = {}
+    if ascolto_apple.scelto(modulo_cervello.leggi_impostazioni()) and _apple.pronto:
+        motori["apple"] = lambda p: _apple.trascrivi(p, parole_note())
+        motori["apple-senza-parole"] = lambda p: _apple.trascrivi(p, ())
+    motori["whisper-rapido"] = lambda p: _whisper_su_file(modello_rapido(), p)
+    motori["whisper-grande"] = lambda p: _whisper_su_file(MODELLO_WHISPER, p)
+    return motori
+
+
+def banco_nome_in_sottofondo():
+    """Dopo l'addestramento del nome (#182): il banco sceglie il motore che sente meglio «Ehi Ciro»
+    sulle registrazioni dell'utente e lo salva nel profilo della voce (motore_nome, #183)."""
+    def lavora():
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                def prepara(percorso):
+                    pronto = Path(tmp) / (percorso.stem + "-16k.wav")
+                    subprocess.run([FFMPEG, "-y", "-loglevel", "error", "-i", str(percorso), "-ar", "16000",
+                                    "-ac", "1", "-c:a", "pcm_s16le", str(pronto)], check=True, timeout=60)
+                    return pronto
+                risultati, scelta = modulo_banco_nome.banco(cartella_audio() / "nome", motori_nome(), prepara)
+            if scelta:
+                modulo_cervello.aggiorna_profilo(motore_nome=list(scelta))
+            modulo_banco_nome.rapporto(CONFIG_FACCIA / "collaudi", risultati, scelta)
+            registra("banco-nome", scelta=list(scelta or []),
+                     risultati={" poi ".join(k): v for k, v in risultati.items()})
+        except Exception as errore:  # noqa: BLE001
+            registra("errore-banco-nome", errore=repr(errore)[:300])
+    threading.Thread(target=lavora, daemon=True).start()
 
 
 def accendi_apple():
@@ -2345,7 +2394,8 @@ _collaudo = modulo_collaudo.Collaudo(
     stato_pausa=stato_pausa, imposta_pausa=imposta_pausa,
     cartella=CONFIG_FACCIA / "collaudi",
     righe_registro=lambda dal: _righe_registro(dal),
-    dopo_calibrazione=lambda: scegli_modello_in_sottofondo())
+    dopo_calibrazione=lambda: scegli_modello_in_sottofondo(),
+    dopo_nome=lambda: banco_nome_in_sottofondo())
 _cervello.collaudo = _collaudo
 
 
