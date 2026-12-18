@@ -376,6 +376,9 @@ def nota_ascolto_nome(testo, chiamato, adesso=None):
     if not chiamato:
         if testo:
             _tentativi_nome.append((adesso, testo))
+            distanza = modulo_nome.distanza_dal_nome(testo)
+            if 0 < distanza <= modulo_nome.QUASI_NOME:   # quasi il nome: solo la distanza, mai il testo (#184)
+                registra("nome-quasi", distanza=distanza, parole=len(testo.split()))
         return []
     imparate = [t_ for quando, t_ in _tentativi_nome
                 if adesso - quando <= 10 and modulo_nome.impara_variante(t_)]
@@ -512,6 +515,42 @@ def banco_nome_in_sottofondo():
     threading.Thread(target=lavora, daemon=True).start()
 
 
+MOTORI_NOME_PREDEFINITI = ("apple", "whisper-grande")   # com'era prima del banco (#168)
+
+
+def ordine_motori_nome():
+    """L'ordine dei motori mentre aspetta il nome: quello scelto dal banco (profilo motore_nome),
+    altrimenti Apple e poi whisper grande. Un nome sconosciuto si salta; whisper grande resta
+    sempre in fondo, cosi' non si resta mai senza trascrizione."""
+    scelto = [m for m in (modulo_cervello.profilo_voce().get("motore_nome") or []) if m in MOTORI_NOME]
+    ordine = scelto or list(MOTORI_NOME_PREDEFINITI)
+    return ordine if "whisper-grande" in ordine else ordine + ["whisper-grande"]
+
+
+def _apple_senza_parole(percorso):
+    if not ascolto_apple.scelto(modulo_cervello.leggi_impostazioni()):
+        return None
+    sentito = _apple.trascrivi(percorso, ())
+    return None if sentito is None else pulisci_trascrizione(sentito)
+
+
+MOTORI_NOME = {
+    "apple": lambda percorso, durata: trascrivi_apple(percorso),
+    "apple-senza-parole": lambda percorso, durata: _apple_senza_parole(percorso),
+    "whisper-rapido": lambda percorso, durata: _whisper_su_file(modello_rapido(), percorso),
+    "whisper-grande": lambda percorso, durata: trascrivi_whisper(percorso, durata, grande=True),
+}
+
+
+def trascrivi_nome(percorso, durata):
+    """Mentre aspetta il nome: il primo motore che sente qualcosa, nell'ordine del banco."""
+    for motore in ordine_motori_nome():
+        testo = MOTORI_NOME[motore](percorso, durata)
+        if testo:
+            return testo
+    return ""
+
+
 def accendi_apple():
     if ascolto_apple.scelto(modulo_cervello.leggi_impostazioni()):
         _apple.avvia()
@@ -584,12 +623,14 @@ def trascrivi(byte_audio, grande=False):
                         "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", str(pronto)],
                        check=True, timeout=60)
         durata = max(0, pronto.stat().st_size - 44) / 32000.0
-        testo = trascrivi_apple(pronto)   # prima macOS (#168); se non sente niente, come prima
-        # grande=True vuol dire "aspetta il nome": lì resta il modello grande di whisper
-        if not testo:
-            testo = None if (durata <= AUDIO_BREVE or grande) else trascrivi_hex(pronto)
-        if not testo:
-            testo = trascrivi_whisper(pronto, durata, grande=grande)
+        if grande:   # aspetta il nome: i motori nell'ordine scelto dal banco del nome (#184)
+            testo = trascrivi_nome(pronto, durata)
+        else:
+            testo = trascrivi_apple(pronto)   # prima macOS (#168); se non sente niente, come prima
+            if not testo:
+                testo = None if durata <= AUDIO_BREVE else trascrivi_hex(pronto)
+            if not testo:
+                testo = trascrivi_whisper(pronto, durata)
         # whisper "sente" queste frasi nel rumore; un "grazie" da solo non chiede
         # comunque nulla a Ciro, quindi si scarta anche quello
         if any(frase in testo.lower() for frase in ALLUCINAZIONI) or \
