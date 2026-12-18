@@ -145,5 +145,95 @@ class TestImparaNomeNelServer(BaseCiro):
         self.assertEqual(etichette[percorso.name], "uno")   # the calibration bench keeps plain labels
 
 
+class TestProvaNome(BaseCollaudo):
+    """«Ciro, prova il nome» (#185): 20 calls, then 10 minutes of normal talk."""
+
+    def chiamate_dette(self, quante_bene=20):
+        for i in range(20):
+            frase = self.c.frasi[self.c.indice]
+            if i < quante_bene:
+                self.c.gestisci("Ehi Ciro, come va?" if "," in frase else "Ehi Ciro", 0.05)
+            else:
+                self.c.gestisci("buongiorno", 0.05)
+
+    def test_venti_chiamate_poi_conversazione(self):
+        frase = self.c.avvia("prova-nome")
+        self.assertIn("dieci minuti", frase)
+        self.assertEqual(len(self.c.frasi), 20)
+        self.assertEqual(self.c.stato_guida()["titolo"], "Prova del nome · chiamate")
+        self.chiamate_dette()
+        self.assertEqual(self.c.fase, "sveglie")
+        guida = self.c.stato_guida()
+        self.assertEqual((guida["fase"], guida["secondi"]), ("sveglie", 600))
+        self.assertIn("10 minuti", guida["spiegazione"])
+        self.assertEqual(self.c.gestisci("che ore sono", 0.05)["risposta"], "")   # not a command
+        self.avanti(300)
+        self.assertEqual(self.c.fase, "sveglie")
+        self.avanti(301)
+        self.assertEqual(self.c.fase, "fine")
+        self.assertEqual(self.c.riepilogo, "Prova del nome: 20 chiamate su 20; sveglie sbagliate in dieci minuti: 0. "
+                                           "Obiettivo raggiunto.")
+        self.assertEqual(self.pausa, {"attiva": False, "solo": []})
+        self.assertTrue(self.rapporti()[0].name.startswith("prova-nome-"))
+
+    def test_sveglia_sbagliata_e_chiamate_perse(self):
+        self.c.avvia("prova-nome")
+        self.chiamate_dette(quante_bene=19)
+        self.c.sveglia("Ehi Ciro, che ne pensi")
+        self.avanti(601)
+        self.assertIn("19 chiamate su 20; sveglie sbagliate in dieci minuti: 1.", self.c.riepilogo)
+        self.assertIn("Obiettivo non ancora raggiunto.", self.c.riepilogo)
+        self.assertIn("Sveglie sbagliate nella conversazione normale: 1", self.rapporti()[0].read_text(encoding="utf-8"))
+
+    def test_la_prova_non_impara(self):
+        self.c.avvia("prova-nome")
+        self.c.gestisci("quacca", 0.05)
+        self.c.gestisci("quacca", 0.05)
+        self.assertEqual([r["ok"] for r in self.c.frasi_sentite], [False, False])
+        self.assertEqual(modulo_nome.varianti(), [])
+
+    def test_ultima_chiamata_non_sentita_avvia_la_conversazione(self):
+        self.c.avvia("prova-nome")
+        for _ in range(19):
+            self.c.gestisci("Ehi Ciro", 0.05)
+        self.assertTrue(self.c.senza_testo())
+        self.assertEqual(self.c.fase, "sveglie")
+        self.assertTrue(self.detti[-1].startswith("Ora parla normalmente"))
+
+    def test_basta_ferma_la_conversazione(self):
+        self.c.avvia("prova-nome")
+        self.chiamate_dette()
+        self.assertEqual(self.c.gestisci("basta", 0.05)["risposta"], "Prova del nome fermata.")
+
+
+class TestProvaNomeNelServer(BaseCiro):
+    def setUp(self):
+        super().setUp()
+        self.collaudo_prima = server._collaudo
+        server._collaudo = modulo_collaudo.Collaudo(
+            dire=lambda frase, **extra: None, stato_pausa=server.stato_pausa,
+            imposta_pausa=server.imposta_pausa, cartella=self.tmp / "collaudi", righe_registro=lambda dal: [])
+        server._cervello.collaudo = server._collaudo
+
+    def tearDown(self):
+        server._collaudo = self.collaudo_prima
+        super().tearDown()
+
+    def test_a_voce(self):
+        esito = server._cervello.chiedi("Ciro, prova il nome")
+        self.assertIn("venti chiamate", esito["risposta"])
+        self.assertEqual(server._collaudo.modo, "prova-nome")
+
+    def test_sveglia_contata_e_non_apre_la_conversazione(self):
+        server._collaudo.avvia("prova-nome")
+        for _ in range(20):
+            server._collaudo.gestisci("Ehi Ciro", 0.05)
+        self.assertEqual(server.conta_sveglia("Ehi Ciro, metti la musica"), (False, "Ehi Ciro, metti la musica"))
+        self.assertEqual(server.conta_sveglia("metti la musica"), (False, "metti la musica"))
+        self.assertEqual(len(server._collaudo.sveglie), 1)
+        self.assertEqual(server.conta_sveglia("Ciro, basta"), (True, "basta"))   # stops the test
+        self.assertEqual(len(server._collaudo.sveglie), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

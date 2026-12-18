@@ -2148,6 +2148,11 @@ class Cervello:
                 risposta = self.collaudo.avvia("nome")   # name training (#182)
                 self.storico += [("io", testo), ("faccia", risposta)]
                 return {"risposta": risposta, "azione": None, "mandato": False}
+            if comando in ("provailnome", "provailmionome", "provailtuonome", "provanome",
+                           "testyourname", "testthename", "nametest"):
+                risposta = self.collaudo.avvia("prova-nome")   # name test (#185)
+                self.storico += [("io", testo), ("faccia", risposta)]
+                return {"risposta": risposta, "azione": None, "mandato": False}
             if comando in ("collaudo", "failcollaudo", "avviailcollaudo", "collaudati", "acceptancetest",
                            "runtheacceptancetest", "selftest"):
                 risposta = self.collaudo.avvia("collaudo")

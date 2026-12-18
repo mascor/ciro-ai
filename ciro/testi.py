@@ -105,6 +105,20 @@ EN = {
     "Collaudo fermato.": "Acceptance test stopped.",
     "Calibrazione fermata.": "Calibration stopped.",
     "Addestramento del nome fermato.": "Name training stopped.",
+    "Prova del nome fermata.": "Name test stopped.",
+    "Prova del nome finita": "Name test done",
+    "Prova del nome: venti chiamate, poi dieci minuti di conversazione normale.":
+        "Name test: twenty calls, then ten minutes of normal talk.",
+    "Ora parla normalmente per dieci minuti, senza chiamarmi. Ti dico io quando e' finita.":
+        "Now talk normally for ten minutes, without calling me. I'll tell you when it's over.",
+    "Parla normalmente, senza chiamarmi.": "Talk normally, without calling me.",
+    "Prova del nome · conversazione normale": "Name test · normal talk",
+    "Prova del nome · chiamate": "Name test · calls",
+    "Parla normalmente, non chiamarmi: ancora %d minuti": "Talk normally, don't call me: %d more minutes",
+    "Prova del nome: %d chiamate su %d; sveglie sbagliate in dieci minuti: %d.":
+        "Name test: %d calls out of %d; false wakes in ten minutes: %d.",
+    "Obiettivo raggiunto.": "Goal reached.",
+    "Obiettivo non ancora raggiunto.": "Goal not reached yet.",
     "Addestramento del nome finito": "Name training done",
     "Imparo come dici il mio nome: venti chiamate, poi dieci frasi normali.":
         "I'm learning how you say my name: twenty calls, then ten normal phrases.",

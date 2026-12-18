@@ -341,6 +341,18 @@ def solo_stop(testo):
 togli_nome = modulo_nome.togli_nome
 
 
+def conta_sveglia(testo):
+    """Prova del nome, conversazione normale: ogni chiamata sentita e' una sveglia sbagliata e non
+    apre la conversazione; «Ciro, basta» invece passa, per fermare la prova."""
+    chiamato, resto = togli_nome(testo)
+    if chiamato and modulo_collaudo.STOP_RE.match(modulo_collaudo.normalizza(resto)):
+        return True, resto
+    if chiamato:
+        _collaudo.sveglia(testo)
+        registra("prova-nome-sveglia")
+    return False, testo
+
+
 def salva_audio_etichettato(corpo, voce, del_nome=False, cartella=None):
     """L'audio di una frase della calibrazione (o dell'addestramento del nome, #182) con la sua
     etichetta, per il banco di prova. Resta solo sul Mac, mai nel repository."""
@@ -2920,7 +2932,7 @@ class Gestore(BaseHTTPRequestHandler):
                 self._invia(200, byte_wav, "audio/wav")
             elif percorso == "/api/ascolta":
                 voce = _collaudo.voce_corrente()
-                addestra_nome = bool(voce) and _collaudo.modo == "nome"
+                addestra_nome = bool(voce) and _collaudo.modo in modulo_collaudo.MODI_NOME
                 if voce:   # le frasi della calibrazione e del nome restano sul Mac, per misure
                     salva_audio_etichettato(corpo, voce, addestra_nome)
                 inizio = time.time()
@@ -2934,6 +2946,8 @@ class Gestore(BaseHTTPRequestHandler):
                 registra("ascolto", testo=testo, audio_kb=len(corpo) // 1024,
                          secondi_trascrizione=round(time.time() - inizio, 1))
                 chiamato, resto = nome_in_ascolto(testo)
+                if _collaudo.fase == "sveglie" and testo:   # prova del nome: chiamato senza volerlo? (#185)
+                    chiamato, resto = conta_sveglia(testo)
                 if aspetta_nome:
                     nota_ascolto_nome(testo, chiamato)
                 self._invia(200, json.dumps({"testo": testo, "chiamato": chiamato, "resto": resto}))
