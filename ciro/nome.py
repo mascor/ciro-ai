@@ -54,8 +54,9 @@ def impara_variante(testo):
     forma = compatta(testo)
     if not parole or len(parole) > 3 or len(forma) < 3 or forma in MAI_NOME:
         return False
-    if togli_nome(testo) == (True, ""):
-        return True           # already recognised
+    if togli_nome(testo + " dimmi tutto")[0]:
+        return True           # already recognised, also before a request
+    # («Siro» alone sounds like the name, but «Siro, come va?» did not wake him: learned, #182)
     if not somiglia_al_nome(forma):
         # far from «Ciro» («A e Q», #39): learned only when the same form comes back a second time
         if forma not in _sentite_una_volta:
@@ -65,6 +66,19 @@ def impara_variante(testo):
     tutte = [v for v in varianti() if v != forma] + [forma]
     cervello.aggiorna_profilo(nomi_sentiti=tutte[-MAX_VARIANTI:])
     return True
+
+
+def dimentica_variante(testo):
+    """A normal phrase was taken as a call because of a learned variant at its start: forget it
+    (name training, #182). Returns the form removed, or None (a fixed rule matched, not a variant)."""
+    parole = (testo or "").split()
+    apprese = varianti()
+    for quante in (3, 2, 1):
+        forma = compatta(" ".join(parole[:quante]))
+        if len(parole) >= quante and forma in apprese:
+            cervello.aggiorna_profilo(nomi_sentiti=[v for v in apprese if v != forma])
+            return forma
+    return None
 
 
 def togli_nome(testo):
