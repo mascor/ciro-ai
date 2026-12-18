@@ -348,6 +348,8 @@ Windows support is new (#91): tested in CI on Windows, not yet on a real PC. Rep
 | You say | Ciro does |
 |---|---|
 | "Ciro, …" / "Ehi Ciro" | wakes Ciro: by default he answers only when called by name, and for 15 seconds after he spoke (the **Ascolto** button switches to always listening) |
+| "Ciro, impara il nome" ("learn your name") | name training (about 3 minutes): 20 «Ehi Ciro» close by, across the room, quietly and followed by a request, then 10 normal phrases that must not wake him. He learns how your voice's «Ehi Ciro» gets written, then compares the local engines on those recordings and keeps the one that hears the name best. The recordings stay on the Mac. "basta" stops it |
+| "Ciro, prova il nome" ("test your name") | name test: 20 calls, then 10 minutes of normal talk in which any wake is counted as a false one. Goal: at least 19 calls out of 20 and no false wake. Report in `~/.config/faccia/collaudi/` |
 | "uno" / "due" / "tre" (or "A", "la B", "sì", "no") | answers the question it just read, in under a second, and says what it understood ("Mandato: due, fermati"). If that question has closed meanwhile, or Ciro has just listed several, he asks "Quale domanda?" instead of guessing |
 | "tre, sì" / "la tre: due", or written `3 S`, `3 N`, `3B` | answers question number three and no other one, not even a permission of the same project (every open question has a number: "Domanda tre, da …", **#3** on the panel). A question you have neither heard nor had in view on the page is read to you first |
 | "domanda tre" | reads question three again and drops any answer left pending; a short answer then goes to it. After "Quale domanda?", "la tre" sends the answer, "domanda tre" reads it first |

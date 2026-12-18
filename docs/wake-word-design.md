@@ -26,9 +26,12 @@ which engine hears the name best, or how often normal talk would wake him.
    also matches is forgotten. A call heard as nothing counts as missed.
 2. **Name bench (#183).** Runs the saved recordings through every local engine and keeps the best
    one for waiting for the name.
-3. **Wake path (#184).** Uses the bench choice and logs near misses (type and distance only).
-4. **Final test (#185).** «Ciro, prova il nome»: 20 calls counted, plus false wakes over 10
-   minutes of normal talk.
+3. **Wake path (#184).** Uses the bench choice (`motore_nome` in the voice profile; whisper large
+   always last) and logs near misses as `nome-quasi` (distance and word count only, never text).
+4. **Final test (#185).** «Ciro, prova il nome»: the 20 calls without learning anything (one try
+   each), then 10 minutes of normal talk with the usual wake path: every call heard there is a
+   false wake, counted and not opened as a conversation («Ciro, basta» still stops the test).
+   The spoken result says whether the goal is reached; the report lists the false wakes.
 
 ## Done when
 

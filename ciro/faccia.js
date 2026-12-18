@@ -1924,7 +1924,8 @@ const schedaGuida = document.getElementById("guida");
 let contoSilenzio = 0; // secondi rimasti mentre misura il silenzio
 
 function disegnaGuida(g) {
-  calibrando = Boolean(g && g.fase !== "fine");
+  // nella prova del nome (fase «sveglie») si ascolta come sempre: si contano le sveglie sbagliate
+  calibrando = Boolean(g && g.fase !== "fine" && g.fase !== "sveglie");
   schedaGuida.hidden = !g;
   if (!g) return;
   document.getElementById("guida-titolo").textContent = g.titolo || "";
@@ -1949,7 +1950,7 @@ function disegnaGuida(g) {
       sentito.textContent = T("Ho sentito: «%s» %s", g.ultima.sentito, g.ultima.ok ? "✓" : "✗");
       sentito.className = g.ultima.ok ? "ok" : "no";
     }
-  } else if (g.fase === "compiti") {
+  } else if (g.fase === "compiti" || g.fase === "sveglie") {
     spiegazione.textContent = g.spiegazione || "";
   } else {
     spiegazione.textContent = g.riepilogo || "";
