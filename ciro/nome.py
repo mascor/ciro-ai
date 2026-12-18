@@ -21,6 +21,7 @@ CHIAMATE_EHI = ("ehiciro", "heyciro", "eiciro", "okciro")   # long enough for a 
 MAI_NOME = {"si", "sì", "no", "uno", "due", "tre", "ok", "okay", "grazie", "yes", "one", "two", "three",
             "basta", "stop", "fermati", "annulla"}
 MAX_VARIANTI = 20
+QUASI_NOME = 2   # a phrase whose start is this close to a call, not taken: a near miss to log (#184)
 
 
 def compatta(testo):
@@ -42,6 +43,16 @@ _sentite_una_volta = set()   # far-off forms heard once, waiting for a second ti
 def somiglia_al_nome(forma):
     """Close to a call: at most half the letters of «ciro» / «ehi ciro» changed."""
     return any(_distanza(forma, c) <= len(c) // 2 for c in CHIAMATE)
+
+
+def distanza_dal_nome(testo):
+    """How far the first one to three words are from a call (edit distance, letters only)."""
+    parole = (testo or "").split()
+    forme = [compatta(" ".join(parole[:quante])) for quante in (1, 2, 3) if len(parole) >= quante]
+    forme = [f for f in forme if len(f) >= 3]
+    if not forme:
+        return 99
+    return min(_distanza(f, c) for f in forme for c in CHIAMATE)
 
 
 def varianti():
