@@ -5,6 +5,10 @@ repeat. The microphone threshold comes from the room noise AND the voice; mishea
 single letters are learned as aliases. Acceptance test: 3 tasks with the test
 sessions prova-ciro and prova-due, answered through the normal paths.
 
+Name training («Ciro, impara il nome», #182): 20 calls in 4 conditions, then 10 normal
+phrases that must not wake him; the calls teach the name variants, a variant that a
+normal phrase also matches is forgotten. The server keeps the audio on the Mac.
+
 Phases: spento, silenzio, frasi, compiti, fine (result shown until closed).
 The server calls tick() every 2 s; the brain hands the user's words to gestisci()
 (during silenzio and frasi they are not commands). See docs/calibration-design.md.
@@ -27,6 +31,24 @@ FRASE_LIBERA = FRASI[-1]   # misura le pause e il riconoscimento delle frasi lib
 FRASI_EN = ["one", "two", "yes", "no", "hey ciro", "hey ciro", "hey ciro", "one for test two",
             "how are the sessions today"]
 NUMERI_EN = {"0": "zero", "1": "one", "2": "two", "3": "three"}
+# name training (#182): (condition, phrase) x 5, then phrases that must NOT wake him.
+# The negatives are everyday talk that the fixed name rules do not take (tested).
+NOME_CONDIZIONI = [("Da vicino, con voce normale.", "ehi ciro"),
+                   ("Ora dall'altra parte della stanza.", "ehi ciro"),
+                   ("Ora a voce bassa.", "ehi ciro"),
+                   ("Ora il nome e poi una richiesta.", "ehi ciro, come va?")]
+NOME_CONDIZIONI_EN = [("Close by, in your normal voice.", "hey ciro"),
+                      ("Now from across the room.", "hey ciro"),
+                      ("Now quietly.", "hey ciro"),
+                      ("Now the name and then a request.", "hey ciro, how are you?")]
+NOME_RICHIESTA = {"it": "come va", "en": "how are you"}
+NOME_PER_CONDIZIONE = 5
+NOME_NORMALI = ["il giro d'italia", "ehi chiara vieni qui", "ciao a tutti", "che ore sono", "tira il freno",
+                "chiamo piero dopo", "ne parlavo con ciro ieri", "hai finito", "metti la musica",
+                "domani vado a roma"]
+NOME_NORMALI_EN = ["the tour de france", "hey clara come here", "hello everyone", "what time is it",
+                   "pull the brake", "i'll call peter later", "i talked about ciro yesterday", "are you done",
+                   "play some music", "tomorrow i'm going to rome"]
 SILENZIO_SECONDI = 5
 PROGETTI_PROVA = ["prova-ciro", "prova-due"]
 ATTESA_FRASE = 20.0
@@ -34,8 +56,8 @@ ATTESA_COMPITO = 90.0
 ESITO_VISIBILE = 120.0
 OPZIONI = {"A": "procedi", "B": "fermati"}
 NUMERI = {"0": "zero", "1": "uno", "2": "due", "3": "tre"}
-STOP_RE = re.compile(r"^(?:(?:basta|ferma|stop|interrompi)(?: la| il)? (?:calibrazione|collaudo|prova)"
-                     r"|stop (?:the )?(?:calibration|acceptance test|test))$")
+STOP_RE = re.compile(r"^(?:basta|(?:basta|ferma|stop|interrompi)(?: la| il| l)? (?:calibrazione|collaudo|prova"
+                     r"|addestramento)|stop (?:the )?(?:calibration|acceptance test|test|training))$")
 PROMPT_COMPITI = [
     "Primo compito: rispondi uno alla domanda che arriva.",
     "Secondo compito: ora correggi, di' rispondi due.",
@@ -75,7 +97,7 @@ def normalizza(testo):
 
 class Collaudo:
     def __init__(self, dire, stato_pausa, imposta_pausa, cartella, orologio=time.time,
-                 righe_registro=None, dopo_calibrazione=None):
+                 righe_registro=None, dopo_calibrazione=None, dopo_nome=None):
         self.dire = dire                   # dire(frase, **extra): Ciro says it (server queue)
         self.stato_pausa = stato_pausa
         self.imposta_pausa = imposta_pausa
@@ -83,6 +105,7 @@ class Collaudo:
         self.orologio = orologio
         self.righe_registro = righe_registro or (lambda dal: [])
         self.dopo_calibrazione = dopo_calibrazione   # es. scelta automatica del modello
+        self.dopo_nome = dopo_nome                   # after the name training (the name bench, #183)
         self.fase = "spento"
         self._azzera()
 
@@ -107,6 +130,8 @@ class Collaudo:
         self.domande = {}
         self.riepilogo = ""
         self.finito = 0.0
+        self.voci_nome = []        # name training: one {frase, chiamata, condizione} per phrase
+        self.dimenticate = []      # learned variants removed because a normal phrase matched them
 
     @property
     def attivo(self):
@@ -119,6 +144,13 @@ class Collaudo:
         self.inizio_testo = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         self.pausa_prima = self.stato_pausa()
         self.imposta_pausa(True, PROGETTI_PROVA)
+        if modo == "nome":
+            self.voci_nome = voci_nome()
+            self.frasi = [v["frase"] for v in self.voci_nome]
+            self.fase = "frasi"
+            self._chiedi_frase()
+            return t("Imparo come dici il mio nome: venti chiamate, poi dieci frasi normali.") + " " + \
+                self._detta_nome()
         if modo == "collaudo":
             self.fase = "compiti"
             self._avvia_compito(0)
@@ -127,11 +159,75 @@ class Collaudo:
         return t("Inizio la calibrazione: ti guido io. Prima resta in silenzio per cinque secondi.")
 
     def ferma(self):
-        nome = "Collaudo" if self.modo == "collaudo" else "Calibrazione"
         self._chiudi_domande()
         self._ripristina_pausa()
         self.fase = "spento"
-        return t("Collaudo fermato.") if nome == "Collaudo" else t("Calibrazione fermata.")
+        if self.modo == "nome":
+            return t("Addestramento del nome fermato.")
+        return t("Collaudo fermato.") if self.modo == "collaudo" else t("Calibrazione fermata.")
+
+    # ------------------------------------------------------------ name training (#182)
+    def voce_corrente(self):
+        """The label of the phrase being asked, for the audio the server keeps (or None)."""
+        if self.fase != "frasi" or self.indice >= len(self.frasi):
+            return None
+        if self.modo == "nome":
+            return dict(self.voci_nome[self.indice])
+        return {"frase": self.frasi[self.indice]}
+
+    def _detta_nome(self, inizio="Di': "):
+        """The phrase to say; the condition is announced when it changes."""
+        voce = self.voci_nome[self.indice]
+        if self.indice == 0 or self.voci_nome[self.indice - 1]["condizione"] != voce["condizione"]:
+            return voce["condizione"] + " " + detta(voce["frase"], inizio)
+        return detta(voce["frase"], inizio)
+
+    def _uguale_nome(self, sentita):
+        import nome as modulo_nome
+        voce = self.voci_nome[self.indice]
+        chiamato = modulo_nome.togli_nome(sentita)[0]
+        if not voce["chiamata"]:   # a normal phrase: it must not wake him
+            if chiamato:
+                tolta = modulo_nome.dimentica_variante(sentita)
+                if tolta:
+                    self.dimenticate.append(tolta)
+            return not chiamato
+        if chiamato:
+            return True
+        if "," not in voce["frase"]:   # the name alone, written another way: learned as before (#39)
+            return modulo_nome.impara_variante(sentita)
+        richiesta = NOME_RICHIESTA[lingua()]
+        parole = sentita.split()   # «Quacca come va?»: the words before the request are the name
+        for quante in (1, 2, 3):
+            if len(parole) > quante and normalizza(" ".join(parole[quante:])) == richiesta:
+                return modulo_nome.impara_variante(" ".join(parole[:quante]))
+        return False
+
+    def senza_testo(self):
+        """Name training: nothing understood (Apple and whisper heard nothing). For a call it
+        is a missed call, the next phrase follows (the page asks it); a normal phrase is asked
+        again. True if consumed."""
+        if self.modo != "nome" or self.fase != "frasi" or not self.voci_nome[self.indice]["chiamata"]:
+            return False
+        self.tentativi.append("")
+        self.ultima = {"attesa": self.frasi[self.indice], "sentito": "", "ok": False}
+        self._registra_frase(False)
+        if self.indice < len(self.frasi):
+            self._chiedi_frase()
+        else:
+            self._prossima_frase()
+        return True
+
+    def _fine_nome(self):
+        chiamate = [r for r, v in zip(self.frasi_sentite, self.voci_nome) if v["chiamata"]]
+        normali = [r for r, v in zip(self.frasi_sentite, self.voci_nome) if not v["chiamata"]]
+        sentite = sum(1 for r in chiamate if r["ok"])
+        sveglie = sum(1 for r in normali if not r["ok"] and any(r["tentativi"]))
+        frase = t("Nome: ti ho riconosciuto %d chiamate su %d") % (sentite, len(chiamate))
+        frase += t(", e %d frasi normali su %d mi avrebbero svegliato.") % (sveglie, len(normali))
+        self._chiudi(frase)
+        if self.dopo_nome:
+            self.dopo_nome()
 
     def chiudi(self):
         """The user closed the result card."""
@@ -142,7 +238,7 @@ class Collaudo:
         """What Ciro asked last, to say it again (button «Ripeti»)."""
         if self.fase == "frasi":
             self.chiesta = self.orologio()
-            return detta(self.frasi[self.indice])
+            return self._detta_nome() if self.modo == "nome" else detta(self.frasi[self.indice])
         if self.fase == "compiti":
             return self.prompt_compiti[self.compito]
         if self.fase == "silenzio":
@@ -163,6 +259,12 @@ class Collaudo:
         if self.fase == "silenzio":
             return {"fase": "silenzio", "titolo": t("Calibrazione · silenzio"), "dire": "",
                     "spiegazione": t("Resta in silenzio"), "secondi": SILENZIO_SECONDI}
+        if self.fase == "frasi" and self.modo == "nome":
+            voce = self.voci_nome[self.indice]
+            return {"fase": "frasi", "titolo": t("Nome · chiamate e frasi normali"), "passo": self.indice + 1,
+                    "totale": len(self.frasi), "dire": self.frasi[self.indice], "ultima": self.ultima,
+                    "spiegazione": voce["condizione"] if voce["chiamata"] else t("Frase normale, non chiamarmi:"),
+                    "esiti": [r["ok"] for r in self.frasi_sentite]}
         if self.fase == "frasi":
             return {"fase": "frasi", "titolo": t("Calibrazione · frasi"), "passo": self.indice + 1,
                     "totale": len(self.frasi), "dire": self.frasi[self.indice], "ultima": self.ultima,
@@ -172,7 +274,8 @@ class Collaudo:
                     "passo": self.compito + 1, "totale": len(self.prompt_compiti),
                     "dire": "", "spiegazione": self.spiegazioni[self.compito],
                     "esiti": [c["ok"] for c in self.compiti if c["ok"] is not None]}
-        return {"fase": "fine", "titolo": t("Collaudo finito") if self.modo == "collaudo" else t("Calibrazione finita"),
+        titolo = {"collaudo": t("Collaudo finito"), "nome": t("Addestramento del nome finito")}
+        return {"fase": "fine", "titolo": titolo.get(self.modo, t("Calibrazione finita")),
                 "riepilogo": self.riepilogo}
 
     # ------------------------------------------------------------ calibration
@@ -216,7 +319,7 @@ class Collaudo:
         return False
 
     def _registra_frase(self, ok):
-        if ok:   # i tentativi sbagliati prima di quello giusto: errori tipici di questa voce
+        if ok and self.modo != "nome":   # i tentativi sbagliati prima di quello giusto: errori tipici di questa voce
             for sbagliato in self.tentativi[:-1]:
                 if len(normalizza(sbagliato)) <= 3:
                     modulo_cervello.impara_confusione(sbagliato, self.frasi[self.indice])
@@ -227,8 +330,11 @@ class Collaudo:
     def _prossima_frase(self):
         if self.indice < len(self.frasi):
             self._chiedi_frase()
-            return detta(self.frasi[self.indice])
-        self._fine_calibrazione()
+            return self._detta_nome() if self.modo == "nome" else detta(self.frasi[self.indice])
+        if self.modo == "nome":
+            self._fine_nome()
+        else:
+            self._fine_calibrazione()
         return ""
 
     def _fine_calibrazione(self):
@@ -280,9 +386,9 @@ class Collaudo:
             self.livelli.append(float(livello))
         self.pause.extend(int(p) for p in (pause or []) if 0 < int(p) < 3000)
         self.tentativi.append(testo)
-        ok = self._uguale(self.frasi[self.indice], testo)
+        ok = self._uguale_nome(testo) if self.modo == "nome" else self._uguale(self.frasi[self.indice], testo)
         self.ultima = {"attesa": self.frasi[self.indice], "sentito": testo, "ok": ok}
-        if ok or self.ripetuta:
+        if ok or self.ripetuta or self.modo == "nome":   # name training: one try each, it is a measure
             self._registra_frase(ok)
             prossima = self._prossima_frase()
             return {"risposta": prossima, "azione": None, "mandato": False}
@@ -357,7 +463,9 @@ class Collaudo:
                 if not self.ripetuta:
                     self.ripetuta = True
                     self.chiesta = self.orologio()
-                    self.dire(t("Non ti ho sentito. %s") % detta(self.frasi[self.indice], "Ripeti: "))
+                    ripeti = self._detta_nome("Ripeti: ") if self.modo == "nome" \
+                        else detta(self.frasi[self.indice], "Ripeti: ")
+                    self.dire(t("Non ti ho sentito. %s") % ripeti)
                 else:
                     self._registra_frase(False)
                     prossima = self._prossima_frase()
@@ -413,9 +521,18 @@ class Collaudo:
     def _rapporto(self, trascrizioni, cervello):
         self.cartella.mkdir(parents=True, exist_ok=True)
         media = lambda xs: (sum(xs) / len(xs)) if xs else 0  # noqa: E731
-        righe = ["%s DI CIRO" % ("COLLAUDO" if self.modo == "collaudo" else "CALIBRAZIONE"),
+        intestazione = {"collaudo": "COLLAUDO", "nome": "ADDESTRAMENTO DEL NOME"}.get(self.modo, "CALIBRAZIONE")
+        righe = ["%s DI CIRO" % intestazione,
                  "Iniziato: %s" % self.inizio_testo, "", self.riepilogo, ""]
-        if self.modo != "collaudo":
+        if self.modo == "nome":
+            for r, v in zip(self.frasi_sentite, self.voci_nome):
+                righe.append("  %-3s %-8s %-22s sentito: %s" % (
+                    "OK" if r["ok"] else "NO", "chiamata" if v["chiamata"] else "normale", r["attesa"],
+                    " | ".join(x or "(niente)" for x in r["tentativi"]) or "(niente)"))
+            import nome as modulo_nome
+            righe += ["", "Varianti del nome: %s" % (modulo_nome.varianti() or "-"),
+                      "Varianti tolte (svegliavano una frase normale): %s" % (self.dimenticate or "-")]
+        elif self.modo != "collaudo":
             righe += ["Rumore della stanza: medio %.4f, 95%% %.4f, massimo %.4f"
                       % (self.rumore.get("medio", 0), self.rumore.get("p95", 0), self.rumore.get("massimo", 0)),
                       "Voce (mediana delle frasi): %.4f" % self.rumore.get("voce", 0),
@@ -435,3 +552,12 @@ class Collaudo:
             righe += ["", "Tempi medi: trascrizione %.1f s, cervello %.1f s" % (media(trascrizioni), media(cervello))]
         nome = "%s-%s.txt" % (self.modo or "calibrazione", datetime.now().strftime("%Y%m%d-%H%M%S"))
         (self.cartella / nome).write_text("\n".join(righe) + "\n", encoding="utf-8")
+
+
+def voci_nome():
+    """The phrases of the name training, in order: the calls, then the normal phrases."""
+    voci = [{"frase": frase, "chiamata": True, "condizione": condizione}
+            for condizione, frase in per_lingua(NOME_CONDIZIONI, NOME_CONDIZIONI_EN)
+            for _ in range(NOME_PER_CONDIZIONE)]
+    return voci + [{"frase": frase, "chiamata": False, "condizione": "normale"}
+                   for frase in per_lingua(NOME_NORMALI, NOME_NORMALI_EN)]

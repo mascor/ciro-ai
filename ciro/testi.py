@@ -104,6 +104,14 @@ EN = {
         "Starting the calibration: I'll guide you. First, stay silent for five seconds.",
     "Collaudo fermato.": "Acceptance test stopped.",
     "Calibrazione fermata.": "Calibration stopped.",
+    "Addestramento del nome fermato.": "Name training stopped.",
+    "Addestramento del nome finito": "Name training done",
+    "Imparo come dici il mio nome: venti chiamate, poi dieci frasi normali.":
+        "I'm learning how you say my name: twenty calls, then ten normal phrases.",
+    "Nome · chiamate e frasi normali": "Name · calls and normal phrases",
+    "Frase normale, non chiamarmi:": "A normal phrase, don't call me:",
+    "Nome: ti ho riconosciuto %d chiamate su %d": "Name: I recognised %d calls out of %d",
+    ", e %d frasi normali su %d mi avrebbero svegliato.": ", and %d normal phrases out of %d would have woken me.",
     "Resta in silenzio per cinque secondi.": "Stay silent for five seconds.",
     "Calibrazione finita: ti ho capito %d frasi su %d.": "Calibration done: I understood %d phrases out of %d.",
     " Parli piano rispetto al rumore: avvicinati al microfono.":

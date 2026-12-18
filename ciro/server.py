@@ -340,6 +340,25 @@ def solo_stop(testo):
 togli_nome = modulo_nome.togli_nome
 
 
+def salva_audio_etichettato(corpo, voce, del_nome=False, cartella=None):
+    """L'audio di una frase della calibrazione (o dell'addestramento del nome, #182) con la sua
+    etichetta, per il banco di prova. Resta solo sul Mac, mai nel repository."""
+    cartella = Path(cartella or cartella_audio())
+    if del_nome:
+        cartella = cartella / "nome"
+    try:
+        cartella.mkdir(parents=True, exist_ok=True)
+        nome = "%s-%s.wav" % ("nome" if del_nome else "frase", time.strftime("%Y%m%d-%H%M%S"))
+        (cartella / nome).write_bytes(corpo)
+        etichette_file = cartella / "etichette.json"
+        etichette = json.loads(etichette_file.read_text(encoding="utf-8")) if etichette_file.is_file() else {}
+        etichette[nome] = voce if del_nome else voce["frase"]
+        etichette_file.write_text(json.dumps(etichette, ensure_ascii=False, indent=1), encoding="utf-8")
+        return cartella / nome
+    except (OSError, ValueError):
+        return None
+
+
 def nome_in_ascolto(testo):
     """(chiamato, resto) per la pagina. In calibrazione «ehi ciro» e' una frase da ripetere,
     non una chiamata: la pagina la deve mandare alla calibrazione (issue #38)."""
@@ -2809,23 +2828,16 @@ class Gestore(BaseHTTPRequestHandler):
                          secondi_voce=round(time.time() - inizio, 1))
                 self._invia(200, byte_wav, "audio/wav")
             elif percorso == "/api/ascolta":
-                if _collaudo.fase == "frasi":   # le frasi della calibrazione restano sul Mac, per misure
-                    cartella = cartella_audio()
-                    cartella.mkdir(parents=True, exist_ok=True)
-                    nome = "frase-%s.wav" % time.strftime("%Y%m%d-%H%M%S")
-                    (cartella / nome).write_bytes(corpo)
-                    try:   # l'etichetta (la frase che doveva dire) per il banco di prova
-                        etichette_file = cartella / "etichette.json"
-                        etichette = json.loads(etichette_file.read_text(encoding="utf-8")) \
-                            if etichette_file.is_file() else {}
-                        etichette[nome] = _collaudo.frasi[_collaudo.indice]
-                        etichette_file.write_text(json.dumps(etichette, ensure_ascii=False, indent=1),
-                                                  encoding="utf-8")
-                    except (OSError, ValueError, IndexError):
-                        pass
+                voce = _collaudo.voce_corrente()
+                addestra_nome = bool(voce) and _collaudo.modo == "nome"
+                if voce:   # le frasi della calibrazione e del nome restano sul Mac, per misure
+                    salva_audio_etichettato(corpo, voce, addestra_nome)
                 inizio = time.time()
                 aspetta_nome = parse_qs(urlparse(self.path).query).get("nome") == ["1"]
-                testo = trascrivi(corpo, grande=aspetta_nome)
+                # addestramento del nome: trascritto come quando aspetta il nome (#182)
+                testo = trascrivi(corpo, grande=aspetta_nome or addestra_nome)
+                if addestra_nome and not testo:
+                    _collaudo.senza_testo()   # una chiamata non sentita: conta come persa
                 if testo:
                     _ultimi_audio.append((testo, corpo))
                 registra("ascolto", testo=testo, audio_kb=len(corpo) // 1024,

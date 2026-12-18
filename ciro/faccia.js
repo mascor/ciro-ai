@@ -1943,7 +1943,7 @@ function disegnaGuida(g) {
   if (g.fase === "silenzio") {
     spiegazione.textContent = contoSilenzio > 0 ? T("Resta in silenzio… %d", contoSilenzio) : T("Resta in silenzio");
   } else if (g.fase === "frasi") {
-    spiegazione.textContent = T("Di':");
+    spiegazione.textContent = g.spiegazione || T("Di':"); // addestramento del nome: la condizione
     dire.textContent = `«${g.dire}»`;
     if (g.ultima) {
       sentito.textContent = T("Ho sentito: «%s» %s", g.ultima.sentito, g.ultima.ok ? "✓" : "✗");
