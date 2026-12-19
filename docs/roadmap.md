@@ -5,6 +5,7 @@ On 2026-12-17 the maintainer reduced the open milestones to the work in progress
 them is one final round, tracked in the daily manual check (#45). The milestones below were never started: they are closed and
 their issues closed as «not planned». Each one can be reopened, with a new
 approved milestone of at most 6 issues, when the maintainer decides to do it.
+The last section is only an idea, without issues.
 
 ## Away from the desk: tablet and MacBook Air (was M2)
 - #2 Design note on safe access to the Mac from the tablet (VPN or tunnel, authentication).
@@ -38,9 +39,12 @@ Design: [ciro-3d-design.md](ciro-3d-design.md).
 Design: [portability.md](portability.md).
 
 ## Session start and end commands (idea, no milestone yet)
-Two generic Claude Code skills, scoped to one session: `/end` closes the open
-questions one at a time, asks before stopping running work and writes a short
-handoff file (waiting for you, done, pending, learned; no secrets); `/start`
-reads that file the next morning, re-checks the real state and asks the first
-open question. A private version is already in daily use by the maintainer; a
-public one would need configurable paths and no personal data.
+Two generic Claude Code skills, each scoped to one session:
+- `/end` goes through the open questions one at a time, asks before stopping
+  anything still running (background or delegated tasks) and writes a short
+  handoff file: waiting for the user, done, pending, learned. No secrets.
+- `/start` reads that file at the start of the next session, re-checks the real
+  state and asks the first open question.
+
+A private version is already in use by the maintainer; a public one would need
+configurable paths and no personal data.
