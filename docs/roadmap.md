@@ -36,3 +36,11 @@ Design: [ciro-3d-design.md](ciro-3d-design.md).
 - #91 Windows: secrets, notifications, autostart and install notes.
 
 Design: [portability.md](portability.md).
+
+## Session start and end commands (idea, no milestone yet)
+Two generic Claude Code skills, scoped to one session: `/end` closes the open
+questions one at a time, asks before stopping running work and writes a short
+handoff file (waiting for you, done, pending, learned; no secrets); `/start`
+reads that file the next morning, re-checks the real state and asks the first
+open question. A private version is already in daily use by the maintainer; a
+public one would need configurable paths and no personal data.
