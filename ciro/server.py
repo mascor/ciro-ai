@@ -1417,7 +1417,7 @@ def _frase_avviso_grezza(voce):
     progetto = voce.get("progetto") or t("una sessione")
     testo = _testo_parlabile(voce.get("testo"))
     if voce.get("tipo") == "domanda":
-        return _dentro(t("Da %s: %s. Come rispondo?"), (progetto,), testo)
+        return _dentro(t("Da %s: %s. Come rispondo?"), (progetto,), senza_dettagli(testo))
     serve = t("Da %s, serve una %s: %s. Come rispondo?")
     dettaglio = _testo_parlabile(voce.get("dettaglio") or "")
     if len(dettaglio.split()) > PAROLE_AVVISO:  # lunga: la riassume il modello (domanda + opzioni)
@@ -2001,21 +2001,49 @@ def nome_da_dire(scheda):
     return "%s, %s" % (sessione, progetto) if sessione and sessione.lower() != progetto.lower() else progetto
 
 
+# #194: a voce niente dettagli tecnici (parentesi, codice, nomi_con_trattini) e niente
+# lettere davanti alle opzioni («S Unisci (consigliata)» -> «unisci», consigliata a parte)
+CONSIGLIATA_RE = re.compile(r"\s*\((?:consigliat[ao]|raccomandat[ao]|recommended|suggested)\)", re.I)
+PARENTESI_RE = re.compile(r"\s*\([^()]*\)")
+TECNICO_RE = re.compile(r"`[^`]*`|\b\w*_\w*\b")
+LETTERA_DAVANTI_RE = re.compile(r"^(?:[A-Za-z]\s*[).:=\-]\s+|[A-Z]\s+(?=[A-ZÀ-Ý]))")
+
+
+def senza_dettagli(testo):
+    """«Approvi il merge (import zip + colonna blurred_key)?» -> «Approvi il merge?»"""
+    pulito = PARENTESI_RE.sub("", testo or "")
+    pulito = TECNICO_RE.sub("", pulito).replace(" + ", " e ")
+    pulito = re.sub(r"\s+([?.!,;:])", r"\1", re.sub(r"\s+", " ", pulito)).strip(" ,;:")
+    return pulito if len(pulito.split()) >= 2 else (testo or "").strip()
+
+
+def opzione_parlata(testo):
+    """Un'opzione come si dice: -> (testo, consigliata)."""
+    consigliata = bool(CONSIGLIATA_RE.search(testo or ""))
+    pulito = senza_dettagli(CONSIGLIATA_RE.sub("", testo or "").strip())
+    pulito = LETTERA_DAVANTI_RE.sub("", pulito).strip() or pulito
+    return _come_scritto(pulito[:1].lower() + pulito[1:]), consigliata
+
+
 def frase_domanda(scheda):
-    domanda = breve(_testo_parlabile(scheda.get("domanda") or scheda.get("oggetto") or ""))
+    domanda = breve(senza_dettagli(_testo_parlabile(scheda.get("domanda") or scheda.get("oggetto") or "")))
     if domanda and domanda[-1] not in "?.!":
         domanda += "."
     dette = modulo_cervello.opzioni_per_voce(scheda)
     # a voce le opzioni sono numeri («uno, procedi; due, fermati»): le lettere si confondono
-    opzioni = "; ".join("%s, %s" % (modulo_cervello.nome_opzione(lettera), _come_scritto(testo))
-                        for lettera, testo in dette.items())
+    parlate = {lettera: opzione_parlata(testo) for lettera, testo in dette.items()}
+    opzioni = "; ".join("%s, %s" % (modulo_cervello.nome_opzione(lettera), testo)
+                        for lettera, (testo, _) in parlate.items())
     frase = t("Da %s: %s") % (nome_da_dire(scheda), domanda)
     if scheda.get("operazione") == "credenziali":
         return frase + t(" Scrivila nel campo protetto della pagina.")
     if opzioni:
         frase += " %s." % opzioni
+    consigliata = next((lettera for lettera, (_, si) in parlate.items() if si), None)
     if scheda.get("raccomanda") and dette == scheda.get("opzioni"):
         frase += t(" Consiglia %s.") % modulo_cervello.nome_opzione(scheda["raccomanda"])
+    elif consigliata:
+        frase += t(" Consiglia %s.") % modulo_cervello.nome_opzione(consigliata)
     return frase + t(" Come rispondo?")
 
 
