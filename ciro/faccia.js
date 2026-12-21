@@ -669,6 +669,7 @@ async function apriMicrofono(scelto) {
   rumore = 0.004; // il rumore di fondo si impara da capo: e' un altro microfono
   rumoreAppreso = 0;
   evento("microfono", scelto.label);
+  if (eBluetooth(scelto)) evento("microfono-bluetooth", "solo cuffia Bluetooth: audio da telefonata (#191)");
   ctxRec = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: FREQUENZA });
   await ctxRec.resume();
   const sorgenteMic = ctxRec.createMediaStreamSource(flusso);

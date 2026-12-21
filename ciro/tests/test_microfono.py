@@ -9,6 +9,7 @@ MODULO = Path(__file__).resolve().parent.parent / "microfono.js"
 
 AIRPODS = {"kind": "audioinput", "deviceId": "a", "label": "AirPods Pro (Bluetooth)"}
 USB = {"kind": "audioinput", "deviceId": "u", "label": "USB Speakerphone (1234:5678)"}
+WEBCAM = {"kind": "audioinput", "deviceId": "w", "label": "HD Pro Webcam C920 (046d:08e5)"}
 TEAMS = {"kind": "audioinput", "deviceId": "t", "label": "Microsoft Teams Audio Device (Virtual)"}
 CASSE = {"kind": "audiooutput", "deviceId": "c", "label": "Mac mini Speakers (Built-in)"}
 
@@ -28,8 +29,15 @@ class TestScegliMicrofono(unittest.TestCase):
         return json.loads(uscita.stdout)
 
     def test_segue_quello_scelto_dal_mac(self):
-        self.assertEqual(self.scelto(predefinito(AIRPODS), USB, AIRPODS, TEAMS, CASSE), "a")
         self.assertEqual(self.scelto(predefinito(USB), AIRPODS, USB), "u")
+        self.assertEqual(self.scelto(predefinito(WEBCAM), USB, WEBCAM), "w")
+
+    def test_cuffia_bluetooth_solo_se_non_ce_altro(self):
+        # #191: il microfono degli AirPods mette la cuffia in modo telefono
+        self.assertEqual(self.scelto(predefinito(AIRPODS), USB, AIRPODS, TEAMS, CASSE), "u")
+        self.assertEqual(self.scelto(predefinito(AIRPODS), AIRPODS, WEBCAM), "w")
+        self.assertEqual(self.scelto(predefinito(AIRPODS), AIRPODS, TEAMS), "a")
+        self.assertEqual(self.scelto(AIRPODS), "a")
 
     def test_mai_quello_finto_di_teams(self):
         self.assertEqual(self.scelto(predefinito(TEAMS), TEAMS, USB, CASSE), "u")
